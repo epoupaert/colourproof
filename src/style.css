@@ -479,9 +479,9 @@ body {
 .chip-arrow { font-size: 11px; }
 
 /* ---- The statement: hover or focus shows what it speaks of ---- */
-#proof-title { cursor: default; border-radius: 8px; transition: color 0.15s; }
+#proof-title, .layer-title { cursor: default; border-radius: 8px; transition: color 0.15s; }
 #proof-title:hover { color: #000; }
-#proof-title:focus-visible { outline: 2px solid var(--ink); outline-offset: 4px; }
+#proof-title:focus-visible, .layer-title:focus-visible { outline: 2px solid var(--ink); outline-offset: 4px; }
 
 /* ---- One object pointed at ---- */
 .fig-hit { fill: none; stroke: transparent; stroke-width: 16; pointer-events: stroke; }

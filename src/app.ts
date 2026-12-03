@@ -54,6 +54,17 @@ function claimedBy(model: ProofModel): Set<string> {
   return ids;
 }
 
+/** What a proof's statement speaks of: its givens (with the ends of given lines) and its claim. */
+function statementOf(model: ProofModel): Set<string> {
+  const ids = claimedBy(model);
+  for (const id of model.steps[0].objects) {
+    ids.add(id);
+    const o = model.objects.find((x) => x.id === id);
+    if (o?.kind === "segment") o.ends.forEach((p) => ids.add(p));
+  }
+  return ids;
+}
+
 const refsOf = (runs: Run[]) => runs.flatMap((r) => ("ref" in r ? [r.ref] : []));
 
 /** "A", "A or B", "A, B or C" */
@@ -208,15 +219,7 @@ function mount(model: ProofModel): Mounted {
 
   /** A hover value for the statement: its givens and what it asks for. */
   const STATEMENT = -1;
-  const statementObjects = (() => {
-    const ids = new Set(claimed);
-    for (const id of model.steps[0].objects) {
-      ids.add(id);
-      const o = model.objects.find((x) => x.id === id);
-      if (o?.kind === "segment") o.ends.forEach((p) => ids.add(p));
-    }
-    return ids;
-  })();
+  const statementObjects = statementOf(model);
 
   /** Objects each step mentions in its sentence: what lights up when the step is in focus. */
   const mentions = written.steps.map((s) => new Set(refsOf(s.runs)));
@@ -234,6 +237,8 @@ function mount(model: ProofModel): Mounted {
     reused: Reused;
     /** Per stop (each step, then the conclusion): what is drawn and what stands out. */
     frames: { visible: Set<string>; lit: Set<string> }[];
+    /** What its statement speaks of, on this proof's names. */
+    statement: Set<string>;
     /** Its own colours, on this proof's names. */
     tones: Map<string, Tone>;
     /** The free points it is drawn on (which the reader can still drag). */
@@ -256,7 +261,8 @@ function mount(model: ProofModel): Mounted {
     const drag = [...mapped].filter((id) => freeIds.has(id));
     const own = tones(s.proof);
     const colours = new Map([...own].map(([id, t]) => [n(id), t] as [string, Tone]));
-    layers.set(at, { at, reused, frames, tones: colours, drag, givens: s.proof.steps[0].objects.map(n) });
+    const statement = new Set([...statementOf(s.proof)].map(n));
+    layers.set(at, { at, reused, frames, statement, tones: colours, drag, givens: s.proof.steps[0].objects.map(n) });
   });
 
   // ---- Shared state ----------------------------------------------------------
@@ -424,6 +430,13 @@ function mount(model: ProofModel): Mounted {
     crumbs.append(back, close);
     const eyebrowEl = h("span", "eyebrow", `${r.id}, used in step ${at + 1} of ${model.id}`);
     const title = h("h2", "proof-title layer-title", r.statement);
+    // As on its own page: hovering or focusing the statement shows what it speaks of.
+    title.tabIndex = 0;
+    const onStatement = (on: boolean) => state.layer && set({ layer: { ...state.layer, hover: on ? STATEMENT : null } });
+    title.addEventListener("pointerenter", (e) => e.pointerType === "mouse" && onStatement(true));
+    title.addEventListener("pointerleave", () => onStatement(false));
+    title.addEventListener("focus", () => onStatement(true));
+    title.addEventListener("blur", () => onStatement(false));
     const list = h("ol", "steps");
     proofHost.append(crumbs, eyebrowEl, title, list);
     const sub = stepList(r.steps, r.conclusion, list, {
@@ -586,10 +599,11 @@ function mount(model: ProofModel): Mounted {
       const S = sheets.get(state.layer.at)!;
       const { step, hover } = state.layer;
       const k = hover ?? step;
+      const lit = k === STATEMENT ? L.statement : L.frames[k].lit;
       S.figure.render(scene, {
         reach: last,
         only: stuck ? new Set() : L.frames[Math.max(step, hover ?? -1)].visible,
-        highlight: fromText ? new Set([pointed!.id]) : plusPointed(L.frames[k].lit),
+        highlight: fromText ? new Set([pointed!.id]) : k === STATEMENT ? lit : plusPointed(lit),
         dim: hover !== null || k === L.frames.length - 1 || fromText,
         helpers: true,
         tones: L.tones,
