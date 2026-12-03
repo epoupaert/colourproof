@@ -9,7 +9,10 @@ export type Run = { text: string } | { ref: string; tone: Tone; label?: string }
 
 export interface ProseStep {
   runs: Run[];
-  chip: { label: string; unstated: boolean };
+  /** `link`: the proposition this step reuses, which the chip opens. */
+  chip: { label: string; unstated: boolean; link?: string };
+  /** For a reused proposition: its own steps, with this proof's names. */
+  substeps?: ProseStep[];
 }
 
 export interface Prose {
@@ -23,10 +26,27 @@ const STATEMENTS: Record<string, string> = {
   "C.N. 1": "Things equal to the same thing are equal to one another",
 };
 
+/** Footnotes shared by a proof and the propositions it reuses: one per distinct reason. */
+class Footnotes {
+  private reasons: string[] = [];
+  mark(reason: string): string {
+    if (!this.reasons.includes(reason)) this.reasons.push(reason);
+    return "*".repeat(this.reasons.indexOf(reason) + 1);
+  }
+  get texts(): string[] {
+    return this.reasons.map((r, i) => `${"*".repeat(i + 1)} Euclid takes this for granted; it rests on ${r}.`);
+  }
+}
+
 export function prose(model: ProofModel): Prose {
+  const notes = new Footnotes();
+  const { steps, conclusion } = write(model, notes);
+  return { steps, conclusion, footnotes: notes.texts };
+}
+
+function write(model: ProofModel, notes: Footnotes): { steps: ProseStep[]; conclusion: Run[] } {
   const tone = tones(model);
   const byId = new Map(model.objects.map((o) => [o.id, o]));
-  const footnotes: string[] = [];
 
   const ref = (id: string, label?: string): Run =>
     label && label !== id ? { ref: id, tone: tone.get(id) ?? "ink", label } : { ref: id, tone: tone.get(id) ?? "ink" };
@@ -48,17 +68,25 @@ export function prose(model: ProofModel): Prose {
   };
 
   /** "X", "X and Y", "X, Y and Z" */
-  const list = (ids: string[]): Run[] =>
-    ids.flatMap((id, i) => [
-      ...(i === 0 ? [] : [t(i === ids.length - 1 ? " and " : ", ")]),
-      ref(id),
-    ]);
+  const list = (items: Run[][]): Run[] =>
+    items.flatMap((item, i) => [...(i === 0 ? [] : [t(i === items.length - 1 ? " and " : ", ")]), ...item]);
+  const refs = (ids: string[]) => list(ids.map((id) => [ref(id)]));
+
+  // A distance is written by its endpoints in order ("BA"), and linked to the segment if one exists.
+  const segmentId = (a: string, b: string) =>
+    [...byId.values()].find(
+      (o) => o.kind === "segment" && ((o.ends[0] === a && o.ends[1] === b) || (o.ends[0] === b && o.ends[1] === a)),
+    )?.id ?? a + b;
+  const distance = (a: string, b: string) => ref(segmentId(a, b), a + b);
+
+  // The given lines are called what the statement calls them ("a given finite straight line").
+  const line = model.statement.includes("finite straight line") ? "finite straight line" : "straight line";
 
   const describe = (o: GeoObject): Run[] => {
     switch (o.kind) {
       case "circle":
         return [
-          t("With centre "), ref(o.center), t(" and distance "), ref(segmentId(o.center, o.through), o.center + o.through),
+          t("With centre "), ref(o.center), t(" and distance "), distance(o.center, o.through),
           t(", describe the circle "), ref(o.id), t("."),
         ];
       default:
@@ -66,65 +94,109 @@ export function prose(model: ProofModel): Prose {
     }
   };
 
-  // A distance is written by its endpoints in order ("BA"), and linked to the segment if one exists.
-  const segmentId = (a: string, b: string) =>
-    [...byId.values()].find(
-      (o) => o.kind === "segment" && ((o.ends[0] === a && o.ends[1] === b) || (o.ends[0] === b && o.ends[1] === a)),
-    )?.id ?? a + b;
-
   const sentence = (step: Step): Run[] => {
     switch (step.kind) {
-      case "given":
-        return [t("Let "), ref(step.objects[0]), t(" be the given finite straight line.")];
+      case "given": {
+        // "Let A be the given point, and BC the given straight line."
+        const parts = step.objects.map((id, i) => {
+          const what = byId.get(id)!.kind === "segment" ? line : "point";
+          return [ref(id), t(`${i === 0 ? " be" : ""} the given ${what}`)];
+        });
+        return [t("Let "), ...parts.flatMap((p, i) => [...(i === 0 ? [] : [t(", and ")]), ...p]), t(".")];
+      }
       case "construct": {
         const objs = step.objects.map((id) => byId.get(id)!);
-        if (objs.every((o) => o.kind === "segment")) return [t("Join "), ...list(step.objects), t(".")];
+        if (objs.every((o) => o.kind === "segment")) return [t("Join "), ...refs(step.objects), t(".")];
+        if (objs.every((o) => o.kind === "extension")) {
+          // "Produce DA and DB in straight lines to E and F."
+          const ends = objs.map((o) => model.objects.find((e) => e.kind === "end" && e.line === o.id)!.id);
+          const produced = objs.map((o) => (o.kind === "extension" ? [distance(o.from, o.through)] : []));
+          const lines = objs.length > 1 ? "in straight lines" : "in a straight line";
+          return [t("Produce "), ...list(produced), t(` ${lines} to `), ...refs(ends), t(".")];
+        }
         if (objs.length === 1) return describe(objs[0]);
         throw new Error("Cannot describe this construction");
       }
       case "let": {
         const o = byId.get(step.objects[0])!;
-        if (o.kind !== "intersection") throw new Error(`No sentence for letting a ${o.kind}`);
-        return [t("Let "), ref(o.id), t(" be a point where "), ...list(o.circles), t(" cut one another.")];
+        if (o.kind === "intersection") {
+          return [t("Let "), ref(o.id), t(" be a point where "), ...refs(o.circles), t(" cut one another.")];
+        }
+        if (o.kind === "circleLine") {
+          return [t("Let "), ref(o.id), t(" be the point where "), ref(o.circle), t(" meets "), ref(o.line), t(".")];
+        }
+        throw new Error(`No sentence for letting a ${o.kind}`);
       }
       case "claim": {
         // Non-breaking spaces keep an equality on one line.
-        const eq = [ref(step.claim.left), t("\u00a0=\u00a0"), ref(step.claim.right)];
+        const eq = [ref(step.claim.left), t(" = "), ref(step.claim.right)];
         if (step.because) return [t("Since "), ...mention(step.because), t(", "), ...eq, t(".")];
         const j = step.justification;
         const statement = j.kind === "by" ? STATEMENTS[j.ref] : undefined;
         return statement ? [t(`${statement}, so `), ...eq, t(".")] : [t("Therefore "), ...eq, t(".")];
       }
-      case "apply":
-        throw new Error("No sentence yet for reusing a proposition"); // I.2, milestone 4
+      case "apply": {
+        const reused = step.proof;
+        if (reused.conclusion.kind !== "equilateral") throw new Error(`No sentence for applying ${reused.id}`);
+        // "On AB construct the equilateral triangle DAB."
+        const base = reused.steps[0].objects[0];
+        const triangle = reused.objects.find((o) => o.kind === "triangle")!.id;
+        const n = (id: string) => step.renaming[id] ?? id;
+        return [t("On "), ref(n(base)), t(" construct the equilateral triangle "), ref(n(triangle)), t(".")];
+      }
     }
   };
 
-  const chip = (j: Justification): ProseStep["chip"] => {
+  /** A reused proposition's own steps, with this proof's names and colours. */
+  const substeps = (step: Step): ProseStep[] | undefined => {
+    if (step.kind !== "apply") return undefined;
+    const n = (id: string) => step.renaming[id] ?? id;
+    const rename = (r: Run): Run => {
+      if ("text" in r) return r;
+      const id = n(r.ref);
+      // Keep how the reused proof writes it ("α", "BA"), with points renamed (C → D).
+      const shown = r.label ? r.label.replace(/[A-Z]/g, (p) => n(p)) : id;
+      const label = id.includes("/") ? r.ref : shown;
+      return label !== id ? { ref: id, tone: tone.get(id) ?? r.tone, label } : { ref: id, tone: tone.get(id) ?? r.tone };
+    };
+    return write(step.proof, notes).steps.map((s) => ({ ...s, runs: s.runs.map(rename) }));
+  };
+
+  const chip = (step: Step): ProseStep["chip"] => {
+    const j: Justification = step.justification;
     switch (j.kind) {
       case "given":
         return { label: "Given", unstated: false };
       case "by":
-        return { label: j.ref, unstated: false };
+        return step.kind === "apply" ? { label: j.ref, unstated: false, link: j.ref } : { label: j.ref, unstated: false };
       case "unstated":
-        footnotes.push(`Euclid takes this for granted; it rests on ${j.reason}.`);
-        return { label: "Unstated" + "*".repeat(footnotes.length), unstated: true };
+        return { label: "Unstated" + notes.mark(j.reason), unstated: true };
     }
   };
 
-  const steps = model.steps.map((s) => ({ runs: sentence(s), chip: chip(s.justification) }));
-  if (model.conclusion.kind !== "equilateral") throw new Error("No sentence yet for this conclusion"); // I.2, milestone 4
-  const [a, b, c] = model.conclusion.vertices;
-  const conclusion = [t("Therefore the triangle "), ref(a + b + c), t(" is equilateral.")];
+  const steps = model.steps.map((s) => {
+    const written: ProseStep = { runs: sentence(s), chip: chip(s) };
+    const subs = substeps(s);
+    return subs ? { ...written, substeps: subs } : written;
+  });
 
-  return { steps, conclusion, footnotes: footnotes.map((f, i) => "*".repeat(i + 1) + " " + f) };
+  const c = model.conclusion;
+  const conclusion =
+    c.kind === "equilateral"
+      ? [t("Therefore the triangle "), ref(c.vertices.join("")), t(" is equilateral.")]
+      : [
+          t("Therefore at the given point "), ref(c.point), t(" the straight line "), ref(c.segment),
+          t(" is placed equal to "), ref(c.equalTo), t("."),
+        ];
+
+  return { steps, conclusion };
 }
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** Plain text of some runs, e.g. for tests and accessibility. */
 export const plain = (runs: Run[]): string =>
-  runs.map((r) => ("text" in r ? r.text : (r.label ?? r.ref))).join("").replace(/\u00a0/g, " ");
+  runs.map((r) => ("text" in r ? r.text : (r.label ?? r.ref))).join("").replace(/ /g, " ");
 
 // ---- Page text around the proof ------------------------------------------------
 

@@ -3,7 +3,7 @@ import { PROOFS } from "../proofs";
 import { createFigure, tones } from "./figure";
 import { dist, type Vec } from "./geometry";
 import { conclusionSegments, equalityGroups, evaluate, type ProofModel, type Scene } from "./model";
-import { dragHint, eyebrow, prose, type Run } from "./prose";
+import { dragHint, eyebrow, prose, type ProseStep, type Run } from "./prose";
 
 function el<T extends HTMLElement>(id: string): T {
   const node = document.getElementById(id);
@@ -56,6 +56,8 @@ function mount(model: ProofModel): Mounted {
     /** A step being hovered or focused in the text, which previews it. */
     hover: null as number | null,
     playing: false,
+    /** Steps that reuse a proposition and are shown unfolded. */
+    unfolded: new Set<number>(),
   };
   let timer: number | undefined;
 
@@ -136,25 +138,60 @@ function mount(model: ProofModel): Mounted {
   const proofEnd = h("div", "proof-end");
   const renderProof = (() => {
     const list = el("steps");
-    const buttons = written.steps.map((step, n) => {
-      const li = document.createElement("li");
-      const button = h("button", "step");
+    const chipFor = (chip: ProseStep["chip"]) => {
+      if (chip.link) {
+        // A reused proposition: the chip opens it.
+        const a = h("a", "chip chip-link", chip.label);
+        a.href = `#${chip.link}`;
+        a.setAttribute("aria-label", `Open proposition ${chip.link}`);
+        a.append(h("span", "chip-arrow", "↗"));
+        a.lastElementChild!.setAttribute("aria-hidden", "true");
+        return a;
+      }
+      return h("span", chip.unstated ? "chip is-unstated" : "chip", chip.label);
+    };
+
+    const items = written.steps.map((step, n) => {
+      const li = h("li", "step");
+      const button = h("button", "step-main");
       button.type = "button";
       const text = h("span", "step-text");
       runsTo(text, step.runs);
-      button.append(
-        h("span", "num", String(n + 1)),
-        text,
-        h("span", step.chip.unstated ? "chip is-unstated" : "chip", step.chip.label),
-      );
+      button.append(h("span", "num", String(n + 1)), text);
       button.addEventListener("click", () => goTo(n));
-      button.addEventListener("pointerenter", (e) => e.pointerType === "mouse" && set({ hover: n }));
-      button.addEventListener("pointerleave", () => set({ hover: null }));
       button.addEventListener("focus", () => set({ hover: n }));
       button.addEventListener("blur", () => set({ hover: null }));
-      li.append(button);
+      li.addEventListener("pointerenter", (e) => e.pointerType === "mouse" && set({ hover: n }));
+      li.addEventListener("pointerleave", () => set({ hover: null }));
+      li.append(button, chipFor(step.chip));
+
+      let toggle: HTMLButtonElement | null = null;
+      if (step.substeps) {
+        // The reused proposition's own steps, folded away until asked for.
+        const more = h("div", "step-more");
+        toggle = h("button", "disclosure");
+        toggle.type = "button";
+        const subs = h("ol", "substeps");
+        subs.id = `substeps-${model.id}-${n}`;
+        toggle.setAttribute("aria-controls", subs.id);
+        step.substeps.forEach((sub, i) => {
+          const item = h("li", "substep");
+          const subText = h("span", "substep-text");
+          runsTo(subText, sub.runs);
+          item.append(h("span", "substep-num", `${n + 1}.${i + 1}`), subText, chipFor(sub.chip));
+          subs.append(item);
+        });
+        toggle.addEventListener("click", () => {
+          const unfolded = new Set(state.unfolded);
+          if (unfolded.has(n)) unfolded.delete(n);
+          else unfolded.add(n);
+          set({ unfolded });
+        });
+        more.append(toggle, subs);
+        li.append(more);
+      }
       list.append(li);
-      return button;
+      return { li, toggle, count: step.substeps?.length ?? 0, of: step.chip.link };
     });
 
     const conclusion = h("p", "conclusion");
@@ -164,10 +201,16 @@ function mount(model: ProofModel): Mounted {
     list.after(proofEnd);
 
     return () => {
-      buttons.forEach((b, n) => {
-        b.classList.toggle("is-active", n === state.step);
-        b.classList.toggle("is-future", n > state.step);
-        b.setAttribute("aria-current", n === state.step ? "step" : "false");
+      items.forEach(({ li, toggle, count, of }, n) => {
+        li.classList.toggle("is-active", n === state.step);
+        li.classList.toggle("is-future", n > state.step);
+        li.querySelector(".step-main")!.setAttribute("aria-current", n === state.step ? "step" : "false");
+        if (toggle) {
+          const open = state.unfolded.has(n);
+          li.classList.toggle("is-unfolded", open);
+          toggle.setAttribute("aria-expanded", String(open));
+          toggle.textContent = open ? `Hide the ${count} steps of ${of}` : `Show how — the ${count} steps of ${of}`;
+        }
       });
       proofEnd.classList.toggle("is-future", state.step < last);
     };
@@ -229,7 +272,7 @@ function mount(model: ProofModel): Mounted {
       reach,
       highlight: new Set([...mentions[focus], ...model.steps[focus].objects]),
       dim: state.hover !== null,
-      helpers: model.steps[focus].kind === "apply",
+      helpers: model.steps[focus].kind === "apply" && state.unfolded.has(focus),
     });
     notice.hidden = !stuck;
     if (stuck) {

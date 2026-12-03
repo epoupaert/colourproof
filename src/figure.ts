@@ -69,6 +69,10 @@ interface Parts {
   helper?: boolean;
   /** The shape is a text label placed at a point (the named end of a produced line). */
   textAt?: boolean;
+  /** For a point on a line (or a line's end): that line, to place the label clear of it. */
+  line?: string;
+  /** A segment only named by a claim: drawn under the others, longest first. */
+  overlay?: boolean;
   shape: SVGElement;
   label?: SVGTextElement;
   halo?: SVGCircleElement;
@@ -111,6 +115,8 @@ export function createFigure(
   const layer = (name: string) => svg("g", { class: `layer-${name}` }, root);
   const fills = layer("fills");
   const lines = layer("lines");
+  const overlays = layer("overlays");
+  const segs = layer("segments");
   const points = layer("points");
   const labels = layer("labels");
   const handles = layer("handles");
@@ -145,14 +151,13 @@ export function createFigure(
     const shape = svg("line", { class: "fig-extension draw stroke-ink", ...drawn }, lines);
     parts.set(o.id, { object: o.id, introducedAt: o.introducedAt, shape });
   }
-  // Later segments first, so the given one sits on top; overlays (named only by claims) on top of all.
-  const segments = (byKind("segment") as Segment[]).sort(
-    (a, b) => Number(!!a.overlay) - Number(!!b.overlay) || b.introducedAt - a.introducedAt,
-  );
+  // Later segments first, so the given one sits on top. Segments only named by claims (BG, DL…)
+  // lie along other lines: they go underneath, so the triangle's sides stay visible on top of them.
+  const segments = (byKind("segment") as Segment[]).sort((a, b) => b.introducedAt - a.introducedAt);
   for (const o of segments) {
     const kind = o.overlay ? " is-overlay" : o.introducedAt === 0 ? " is-given" : "";
-    const shape = svg("line", { class: `fig-segment draw stroke-${tone.get(o.id)}${kind}`, ...drawn }, lines);
-    parts.set(o.id, { object: o.id, introducedAt: o.introducedAt, shape });
+    const shape = svg("line", { class: `fig-segment draw stroke-${tone.get(o.id)}${kind}`, ...drawn }, o.overlay ? overlays : segs);
+    parts.set(o.id, { object: o.id, introducedAt: o.introducedAt, shape, overlay: o.overlay });
   }
   // Equal-length tick marks: one per segment, from the first claim that mentions it.
   model.steps.forEach((step, i) => {
@@ -172,11 +177,12 @@ export function createFigure(
       parts.set(o.id, { object: o.id, introducedAt: o.introducedAt, shape, halo, handle, label: label(o.id, "ink") });
     } else if (o.kind === "intersection" || o.kind === "circleLine") {
       const shape = svg("circle", { class: "fig-point is-derived", r: 6 }, points);
-      parts.set(o.id, { object: o.id, introducedAt: o.introducedAt, shape, label: label(o.id, "ink") });
+      const line = o.kind === "circleLine" ? o.line : undefined;
+      parts.set(o.id, { object: o.id, introducedAt: o.introducedAt, shape, label: label(o.id, "ink"), line });
     } else if (o.kind === "end") {
       const shape = label(o.id, "ink");
       shape.classList.add("is-end");
-      parts.set(o.id, { object: o.id, introducedAt: o.introducedAt, shape, textAt: true });
+      parts.set(o.id, { object: o.id, introducedAt: o.introducedAt, shape, textAt: true, line: o.line });
     }
   }
 
@@ -234,6 +240,24 @@ export function createFigure(
       return inFrame(d < 1e-6 ? add(p, vec(0, -gap)) : add(p, scale(sub(p, from), gap / d)));
     };
 
+    // A line's direction, for labels of points on it.
+    const along = (lineId: string | undefined): Vec | null => {
+      const l = lineId ? scene.get(lineId) : null;
+      if (l?.kind !== "ray" && l?.kind !== "segment") return null;
+      const d = Math.max(dist(l.a, l.b), 1e-6);
+      return vec((l.b.x - l.a.x) / d, (l.b.y - l.a.y) / d);
+    };
+
+    // Overlays: longest first, so a shorter one lying along a longer one stays visible.
+    const lengthOf = (id: string) => {
+      const s = scene.get(id);
+      return s?.kind === "segment" ? dist(s.a, s.b) : 0;
+    };
+    [...parts.values()]
+      .filter((p) => p.overlay)
+      .sort((a, b) => lengthOf(b.object) - lengthOf(a.object))
+      .forEach((p) => overlays.appendChild(p.shape));
+
     for (const [key, part] of parts) {
       const s = scene.get(part.object) ?? null;
       const nodes = [part.shape, part.label, part.halo, part.handle];
@@ -261,13 +285,21 @@ export function createFigure(
 
       switch (s.kind) {
         case "point": {
+          const u = along(part.line);
           if (part.textAt) {
-            const at = awayFrom(centroid, s.p, 4);
+            // The end of a produced line: just past it, in the line's direction.
+            const at = inFrame(u ? add(s.p, scale(u, 14)) : s.p);
             place(part.shape, { x: at.x, y: at.y });
             break;
           }
           for (const node of [part.shape, part.halo, part.handle]) if (node) place(node, { cx: s.p.x, cy: s.p.y });
-          const at = awayFrom(centroid, s.p, 26);
+          let at = awayFrom(centroid, s.p, 26);
+          if (u) {
+            // A point on a line: beside the line, on the side away from the figure.
+            let n = vec(-u.y, u.x);
+            if ((s.p.x - centroid.x) * n.x + (s.p.y - centroid.y) * n.y < 0) n = scale(n, -1);
+            at = inFrame(add(s.p, scale(n, 24)));
+          }
           if (part.label) place(part.label, { x: at.x, y: at.y });
           break;
         }

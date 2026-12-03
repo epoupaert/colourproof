@@ -47,3 +47,60 @@ describe("page text for I.1", () => {
     expect(dragHint(I1)).toBe("Drag A or B — the construction follows");
   });
 });
+
+describe("written proof of I.2", async () => {
+  const { default: I2 } = await import("../proofs/I.2");
+  const p = prose(I2);
+
+  it("generates the 12 steps in English", () => {
+    expect(p.steps.map((s) => plain(s.runs))).toEqual([
+      "Let A be the given point, and BC the given straight line.",
+      "Join AB.",
+      "On AB construct the equilateral triangle DAB.",
+      "Produce DA and DB in straight lines to E and F.",
+      "With centre B and distance BC, describe the circle γ.",
+      "Let G be the point where γ meets DF.",
+      "With centre D and distance DG, describe the circle δ.",
+      "Let L be the point where δ meets DE.",
+      "Since B is the centre of γ, BC = BG.",
+      "Since D is the centre of δ, DL = DG.",
+      "Since DL = DG and DA = DB, AL = BG.",
+      "Things equal to the same thing are equal to one another, so AL = BC.",
+    ]);
+    expect(plain(p.conclusion)).toBe("Therefore at the given point A the straight line AL is placed equal to BC.");
+  });
+
+  it("labels the steps, links the reused one, and shares one footnote for continuity", () => {
+    expect(p.steps.map((s) => s.chip.label)).toEqual([
+      "Given", "Post. 1", "I.1", "Post. 2", "Post. 3", "Unstated*", "Post. 3", "Unstated*",
+      "Def. 15", "Def. 15", "C.N. 3", "C.N. 1",
+    ]);
+    expect(p.steps[2].chip.link).toBe("I.1");
+    expect(p.footnotes).toEqual(["* Euclid takes this for granted; it rests on continuity."]);
+  });
+
+  it("unfolds the reused step into I.1's steps, with I.2's names", () => {
+    const subs = p.steps[2].substeps!;
+    expect(subs.map((s) => plain(s.runs))).toEqual([
+      "Let AB be the given finite straight line.",
+      "With centre A and distance AB, describe the circle α.",
+      "With centre B and distance BA, describe the circle β.",
+      "Let D be a point where α and β cut one another.",
+      "Join DA and DB.",
+      "Since A is the centre of α, DA = AB.",
+      "Since B is the centre of β, DB = AB.",
+      "Things equal to the same thing are equal to one another, so DA = DB.",
+    ]);
+    expect(subs.map((s) => s.chip.label)).toEqual([
+      "Given", "Post. 3", "Post. 3", "Unstated*", "Post. 1", "Def. 15", "Def. 15", "C.N. 1",
+    ]);
+    // Mentions point at I.2's objects: I.1's circles are I.2's helpers.
+    const refs = subs[3].runs.flatMap((r) => ("ref" in r ? [r.ref] : []));
+    expect(refs).toEqual(["D", "I.1/α", "I.1/β"]);
+  });
+
+  it("names the three points to drag", () => {
+    expect(dragHint(I2)).toBe("Drag A, B or C — the construction follows");
+    expect(eyebrow(I2)).toBe("Book I · Proposition 2 · Problem");
+  });
+});
