@@ -2,7 +2,7 @@ import "./style.css";
 import { PROOFS } from "../proofs";
 import { createFigure, tones } from "./figure";
 import { dist, type Vec } from "./geometry";
-import { evaluate, type ProofModel, type Scene } from "./model";
+import { conclusionSegments, equalityGroups, evaluate, type ProofModel, type Scene } from "./model";
 import { dragHint, eyebrow, prose, type Run } from "./prose";
 
 function el<T extends HTMLElement>(id: string): T {
@@ -104,8 +104,10 @@ function mount(model: ProofModel): Mounted {
 
   const renderReadout = (() => {
     const container = el("readout");
-    const claimed = new Set(model.steps.flatMap((s) => (s.kind === "claim" ? s.objects : [])));
-    const segments = model.objects.filter((o) => o.kind === "segment" && claimed.has(o.id));
+    // The segments the conclusion is about, and every segment proven equal to them.
+    const wanted = conclusionSegments(model);
+    const group = new Set(equalityGroups(model).find((g) => g.some((id) => wanted.includes(id))) ?? wanted);
+    const segments = model.objects.filter((o) => o.kind === "segment" && group.has(o.id));
     const tone = tones(model);
     const items = new Map<string, { node: HTMLElement; value: HTMLElement; introducedAt: number }>();
 
@@ -197,15 +199,43 @@ function mount(model: ProofModel): Mounted {
     };
   })();
 
+  // ---- When the figure can't be built --------------------------------------------
+  // Two free points on top of each other leave nothing to construct on.
+
+  const freeIds = model.objects.filter((o) => o.kind === "point").map((o) => o.id);
+  const notice = el("notice");
+  const clash = (scene: Scene): [string, string] | null => {
+    for (const [i, a] of freeIds.entries()) {
+      for (const b of freeIds.slice(i + 1)) {
+        const pa = scene.get(a);
+        const pb = scene.get(b);
+        if (pa?.kind === "point" && pb?.kind === "point" && dist(pa.p, pb.p) < 10) return [a, b];
+      }
+    }
+    return null;
+  };
+
   // ---- Wiring --------------------------------------------------------------------
 
   const figure = createFigure(el("figure"), model, (id, p) => set({ free: { ...state.free, [id]: p } }));
 
   function update() {
     const scene = evaluate(model, state.free);
-    // Hovering a later step previews it.
-    const reach = Math.max(state.step, state.hover ?? -1);
-    figure.render(scene, { reach, highlight: mentions[state.hover ?? state.step], dim: state.hover !== null });
+    const focus = state.hover ?? state.step;
+    const stuck = clash(scene);
+    // Hovering a later step previews it. When the figure can't be built, only what is given is drawn.
+    const reach = stuck ? 0 : Math.max(state.step, state.hover ?? -1);
+    figure.render(scene, {
+      reach,
+      highlight: new Set([...mentions[focus], ...model.steps[focus].objects]),
+      dim: state.hover !== null,
+      helpers: model.steps[focus].kind === "apply",
+    });
+    notice.hidden = !stuck;
+    if (stuck) {
+      const [a, b] = stuck;
+      notice.textContent = `${a} sits on ${b}, so there is nothing to build on. Drag them apart.`;
+    }
     renderReadout(scene, reach);
     renderProof();
     renderPlayer();
@@ -220,6 +250,7 @@ function mount(model: ProofModel): Mounted {
     destroy() {
       stopPlaying();
       for (const id of ["figure", "readout", "steps", "pips"]) el(id).replaceChildren();
+      el("notice").hidden = true;
       proofEnd.remove();
     },
   };

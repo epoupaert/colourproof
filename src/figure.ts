@@ -1,7 +1,7 @@
 // SVG rendering of a proof's figure, with dragging of the free points.
 
 import { add, dist, scale, sub, vec, type Vec } from "./geometry";
-import type { Circle, GeoObject, ProofModel, Scene, Segment } from "./model";
+import { equalityGroups, type Circle, type GeoObject, type ProofModel, type Scene, type Segment } from "./model";
 
 export const VIEW = { width: 800, height: 600, margin: 30 };
 
@@ -24,25 +24,39 @@ function svg<K extends keyof SVGElementTagNameMap>(
 
 /**
  * Byrne-style colours: circles take the palette in order; a segment that is a
- * radius of exactly one circle takes that circle's colour; anything else is ink.
+ * radius of exactly one circle takes that circle's colour; a segment that is a
+ * radius of none takes the colour of a segment it is proven equal to; anything
+ * else is ink. Helper circles (from a reused proposition) don't take part.
  */
 export function tones(model: ProofModel): Map<string, Tone> {
   const result = new Map<string, Tone>();
-  const circles = model.objects.filter((o): o is Circle => o.kind === "circle");
+  const circles = model.objects.filter((o): o is Circle => o.kind === "circle" && !o.helper);
   circles.forEach((c, i) => result.set(c.id, CIRCLE_TONES[i] ?? "ink"));
 
   const liesOn = (pointId: string, c: Circle) =>
     c.through === pointId ||
-    model.objects.some((o) => o.kind === "intersection" && o.id === pointId && o.circles.includes(c.id));
+    model.objects.some(
+      (o) =>
+        o.id === pointId &&
+        ((o.kind === "intersection" && o.circles.includes(c.id)) || (o.kind === "circleLine" && o.circle === c.id)),
+    );
   const isRadius = (s: Segment, c: Circle) =>
     (s.ends[0] === c.center && liesOn(s.ends[1], c)) || (s.ends[1] === c.center && liesOn(s.ends[0], c));
 
+  const radiusOfNone = new Set<string>();
   for (const o of model.objects) {
     if (o.kind === "segment") {
       const of = circles.filter((c) => isRadius(o, c));
       result.set(o.id, of.length === 1 ? result.get(of[0].id)! : "ink");
+      if (of.length === 0) radiusOfNone.add(o.id);
     }
+    if (o.kind === "circle" && o.helper) result.set(o.id, "ink");
+    if (o.kind === "extension") result.set(o.id, "ink");
     if (o.kind === "triangle") result.set(o.id, "fill");
+  }
+  for (const group of equalityGroups(model)) {
+    const colour = group.map((id) => result.get(id)).find((t) => t && t !== "ink");
+    if (colour) for (const id of group) if (radiusOfNone.has(id)) result.set(id, colour);
   }
   return result;
 }
@@ -51,6 +65,10 @@ interface Parts {
   /** The object this element belongs to (for a tick mark: its segment). */
   object: string;
   introducedAt: number;
+  /** Drawn only when the view asks for helpers. */
+  helper?: boolean;
+  /** The shape is a text label placed at a point (the named end of a produced line). */
+  textAt?: boolean;
   shape: SVGElement;
   label?: SVGTextElement;
   halo?: SVGCircleElement;
@@ -65,6 +83,8 @@ export interface View {
   highlight: Set<string>;
   /** Fade everything else (while a step is hovered). */
   dim: boolean;
+  /** Show the helpers of a reused proposition (its step is unfolded and in focus). */
+  helpers: boolean;
 }
 
 export interface Figure {
@@ -110,16 +130,28 @@ export function createFigure(
     const shape = svg("polygon", { class: `fig-fill fill-${tone.get(o.id)}` }, fills);
     parts.set(o.id, { object: o.id, introducedAt: o.introducedAt, shape });
   }
-  for (const o of byKind("circle")) {
+  for (const o of model.objects) {
+    if (o.kind !== "circle") continue;
     const t = tone.get(o.id)!;
-    const shape = svg("circle", { class: `fig-circle draw stroke-${t}`, ...drawn }, lines);
-    parts.set(o.id, { object: o.id, introducedAt: o.introducedAt, shape, label: label(o.id, t) });
+    if (o.helper) {
+      const shape = svg("circle", { class: "fig-helper" }, lines);
+      parts.set(o.id, { object: o.id, introducedAt: o.introducedAt, helper: true, shape });
+    } else {
+      const shape = svg("circle", { class: `fig-circle draw stroke-${t}`, ...drawn }, lines);
+      parts.set(o.id, { object: o.id, introducedAt: o.introducedAt, shape, label: label(o.id, t) });
+    }
   }
-  // The given segment is drawn last so it sits on top of the circles' radii.
-  const segments = byKind("segment").sort((a, b) => b.introducedAt - a.introducedAt);
+  for (const o of byKind("extension")) {
+    const shape = svg("line", { class: "fig-extension draw stroke-ink", ...drawn }, lines);
+    parts.set(o.id, { object: o.id, introducedAt: o.introducedAt, shape });
+  }
+  // Later segments first, so the given one sits on top; overlays (named only by claims) on top of all.
+  const segments = (byKind("segment") as Segment[]).sort(
+    (a, b) => Number(!!a.overlay) - Number(!!b.overlay) || b.introducedAt - a.introducedAt,
+  );
   for (const o of segments) {
-    const given = o.introducedAt === 0 ? " is-given" : "";
-    const shape = svg("line", { class: `fig-segment draw stroke-${tone.get(o.id)}${given}`, ...drawn }, lines);
+    const kind = o.overlay ? " is-overlay" : o.introducedAt === 0 ? " is-given" : "";
+    const shape = svg("line", { class: `fig-segment draw stroke-${tone.get(o.id)}${kind}`, ...drawn }, lines);
     parts.set(o.id, { object: o.id, introducedAt: o.introducedAt, shape });
   }
   // Equal-length tick marks: one per segment, from the first claim that mentions it.
@@ -138,9 +170,13 @@ export function createFigure(
       const handle = svg("circle", { class: "fig-handle", r: 24 }, handles);
       handle.addEventListener("pointerdown", (e) => startDrag(o.id, e, halo));
       parts.set(o.id, { object: o.id, introducedAt: o.introducedAt, shape, halo, handle, label: label(o.id, "ink") });
-    } else if (o.kind === "intersection") {
+    } else if (o.kind === "intersection" || o.kind === "circleLine") {
       const shape = svg("circle", { class: "fig-point is-derived", r: 6 }, points);
       parts.set(o.id, { object: o.id, introducedAt: o.introducedAt, shape, label: label(o.id, "ink") });
+    } else if (o.kind === "end") {
+      const shape = label(o.id, "ink");
+      shape.classList.add("is-end");
+      parts.set(o.id, { object: o.id, introducedAt: o.introducedAt, shape, textAt: true });
     }
   }
 
@@ -204,7 +240,7 @@ export function createFigure(
       for (const node of nodes) show(node, s !== null);
       if (!s) continue;
 
-      const visible = part.introducedAt <= view.reach;
+      const visible = part.introducedAt <= view.reach && (!part.helper || view.helpers);
       const lit = view.highlight.has(part.object);
       for (const node of nodes) {
         node?.classList.toggle("is-hidden", !visible);
@@ -225,6 +261,11 @@ export function createFigure(
 
       switch (s.kind) {
         case "point": {
+          if (part.textAt) {
+            const at = awayFrom(centroid, s.p, 4);
+            place(part.shape, { x: at.x, y: at.y });
+            break;
+          }
           for (const node of [part.shape, part.halo, part.handle]) if (node) place(node, { cx: s.p.x, cy: s.p.y });
           const at = awayFrom(centroid, s.p, 26);
           if (part.label) place(part.label, { x: at.x, y: at.y });
@@ -232,6 +273,9 @@ export function createFigure(
         }
         case "segment":
           place(part.shape, { x1: s.a.x, y1: s.a.y, x2: s.b.x, y2: s.b.y });
+          break;
+        case "ray":
+          place(part.shape, { x1: s.a.x, y1: s.a.y, x2: s.end.x, y2: s.end.y });
           break;
         case "circle": {
           place(part.shape, { cx: s.c.x, cy: s.c.y, r: s.r });

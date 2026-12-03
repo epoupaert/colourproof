@@ -167,3 +167,13 @@ describe("builder errors for the new steps", () => {
     expect(() => start().construct(extend("A", "B"), by("x"))).toThrow(/missing \.to/);
   });
 });
+
+describe("I.2 equalities", () => {
+  it("groups the segments proven equal, and knows what the conclusion is about", async () => {
+    const { conclusionSegments, equalityGroups } = await import("../src/model");
+    expect(equalityGroups(I2)).toEqual([["BC", "BG", "AL"], ["DL", "DG"]]);
+    expect(conclusionSegments(I2)).toEqual(["AL", "BC"]);
+    expect(equalityGroups(I1)).toEqual([["AB", "CA", "CB"]]);
+    expect(conclusionSegments(I1)).toEqual(["AB", "CB", "CA"]);
+  });
+});

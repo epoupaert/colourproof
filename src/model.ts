@@ -126,6 +126,40 @@ export interface ProofModel {
   conclusion: Conclusion;
 }
 
+// ---- Equalities ----------------------------------------------------------------
+
+/** Segments proven equal, grouped: each claim joins its two segments' groups. */
+export function equalityGroups(model: ProofModel): string[][] {
+  const parent = new Map<string, string>();
+  const find = (x: string): string => {
+    const p = parent.get(x) ?? x;
+    if (p === x) return x;
+    const root = find(p);
+    parent.set(x, root);
+    return root;
+  };
+  for (const s of model.steps) {
+    if (s.kind === "claim") parent.set(find(s.objects[0]), find(s.objects[1]));
+  }
+  const groups = new Map<string, string[]>();
+  for (const o of model.objects) {
+    if (o.kind !== "segment" || !parent.has(o.id) && ![...parent.values()].includes(o.id)) continue;
+    const root = find(o.id);
+    groups.set(root, [...(groups.get(root) ?? []), o.id]);
+  }
+  return [...groups.values()];
+}
+
+/** The segments the conclusion is about: the triangle's sides, or the placed line and the given one. */
+export function conclusionSegments(model: ProofModel): string[] {
+  const c = model.conclusion;
+  const segmentBetween = (a: string, b: string) =>
+    model.objects.find((o) => o.kind === "segment" && o.ends.includes(a) && o.ends.includes(b))?.id;
+  if (c.kind === "placedEqual") return [c.segment, c.equalTo];
+  const [a, b, v] = c.vertices;
+  return [segmentBetween(a, b), segmentBetween(b, v), segmentBetween(v, a)].filter((x): x is string => !!x);
+}
+
 // ---- Evaluation --------------------------------------------------------------
 
 export type Shape =
