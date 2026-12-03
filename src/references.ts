@@ -1,0 +1,53 @@
+// What a step's reason says: the postulates, definitions and common notions the proofs cite,
+// in T. L. Heath's translation of the Elements (1908), and Euclid's unstated assumptions.
+
+export interface Reference {
+  /** "Postulate 3": what the chip's short label stands for. */
+  name: string;
+  /** Euclid's words. */
+  text: string;
+  /** A short gloss in plain words, where Euclid's wording needs one. */
+  gloss?: string;
+}
+
+export const REFERENCES: Record<string, Reference> = {
+  "Post. 1": {
+    name: "Postulate 1",
+    text: "To draw a straight line from any point to any point.",
+  },
+  "Post. 2": {
+    name: "Postulate 2",
+    text: "To produce a finite straight line continuously in a straight line.",
+    gloss: "A line can be extended as far as needed.",
+  },
+  "Post. 3": {
+    name: "Postulate 3",
+    text: "To describe a circle with any centre and distance.",
+    gloss: "The distance must start at the centre: Euclid's compass can't carry a length elsewhere.",
+  },
+  "Def. 15": {
+    name: "Definition 15",
+    text:
+      "A circle is a plane figure contained by one line such that all the straight lines falling upon it " +
+      "from one point among those lying within the figure are equal to one another.",
+    gloss: "Every radius of a circle is equal to every other. That point is the centre (Definition 16).",
+  },
+  "C.N. 1": {
+    name: "Common notion 1",
+    text: "Things which are equal to the same thing are also equal to one another.",
+  },
+  "C.N. 3": {
+    name: "Common notion 3",
+    text: "If equals be subtracted from equals, the remainders are equal.",
+  },
+};
+
+/** Why Euclid's unstated steps hold, by the reason recorded in the proof. */
+export const UNSTATED: Record<string, Reference> = {
+  continuity: {
+    name: "Not stated by Euclid",
+    text:
+      "Euclid takes it for granted that these lines meet. Nothing in his postulates guarantees it: " +
+      "it rests on the continuity of lines and circles, made explicit only in the 19th century.",
+  },
+};

@@ -10,7 +10,7 @@ export type Run = { text: string } | { ref: string; tone: Tone; label?: string }
 export interface ProseStep {
   runs: Run[];
   /** `link`: the proposition this step reuses, which the chip opens. */
-  chip: { label: string; unstated: boolean; link?: string };
+  chip: { label: string; unstated: boolean; link?: string; ref?: string; reason?: string };
   /** For a reused proposition: its own proof, with this proof's names. */
   reused?: Reused;
 }
@@ -185,9 +185,11 @@ function write(model: ProofModel, notes: Footnotes): { steps: ProseStep[]; concl
       case "given":
         return { label: "Given", unstated: false };
       case "by":
-        return step.kind === "apply" ? { label: j.ref, unstated: false, link: j.ref } : { label: j.ref, unstated: false };
+        return step.kind === "apply"
+          ? { label: j.ref, unstated: false, link: j.ref }
+          : { label: j.ref, unstated: false, ref: j.ref };
       case "unstated":
-        return { label: "Unstated" + notes.mark(j.reason), unstated: true };
+        return { label: "Unstated" + notes.mark(j.reason), unstated: true, reason: j.reason };
     }
   };
 

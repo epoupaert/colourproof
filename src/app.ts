@@ -4,6 +4,7 @@ import { createFigure, tones, type Tone, type View } from "./figure";
 import { dist, type Vec } from "./geometry";
 import { conclusionSegments, evaluate, type ProofModel, type Scene } from "./model";
 import { dragHint, eyebrow, prose, type ProseStep, type Reused, type Run } from "./prose";
+import { REFERENCES, UNSTATED, type Reference } from "./references";
 
 function el<T extends HTMLElement>(id: string): T {
   const node = document.getElementById(id);
@@ -65,6 +66,24 @@ function statementOf(model: ProofModel): Set<string> {
   return ids;
 }
 
+/**
+ * What a step speaks of, for highlighting: its mentions and objects, and for "things equal to the
+ * same thing" (C.N. 1), that same thing (AB, when CA = AB and CB = AB give CA = CB).
+ */
+function spokenOf(model: ProofModel, n: number, runs: Run[]): Set<string> {
+  const step = model.steps[n];
+  const ids = new Set([...refsOf(runs), ...step.objects]);
+  if (step.kind === "claim" && step.justification.kind === "by" && step.justification.ref === "C.N. 1") {
+    const equalTo = (x: string) =>
+      model.steps.slice(0, n).flatMap((s) =>
+        s.kind !== "claim" ? [] : s.claim.left === x ? [s.claim.right] : s.claim.right === x ? [s.claim.left] : [],
+      );
+    const left = equalTo(step.claim.left);
+    for (const x of equalTo(step.claim.right)) if (left.includes(x)) ids.add(x);
+  }
+  return ids;
+}
+
 const refsOf = (runs: Run[]) => runs.flatMap((r) => ("ref" in r ? [r.ref] : []));
 
 /** "A", "A or B", "A, B or C" */
@@ -76,7 +95,11 @@ interface ListOps {
   hover(n: number | null): void;
   /** A step reusing a proposition: open it over this proof. */
   open?(n: number): void;
+  /** Show or hide what a step's reason says. */
+  card(n: number): void;
 }
+
+let slipIds = 0;
 
 /**
  * One proof's steps and conclusion: the proposition's own, or a reused one's.
@@ -108,6 +131,28 @@ function stepList(steps: ProseStep[], conclusionRuns: Run[], list: HTMLOListElem
       chip.append(arrow);
       chip.addEventListener("click", () => ops.open!(n));
     } else {
+      const ref: Reference | undefined = step.chip.ref
+        ? REFERENCES[step.chip.ref]
+        : step.chip.reason
+          ? UNSTATED[step.chip.reason]
+          : undefined;
+      if (ref) {
+        // A reason: the chip shows what it says, on a slip under the step.
+        chip = h("button", step.chip.unstated ? "chip chip-ref is-unstated" : "chip chip-ref", step.chip.label);
+        (chip as HTMLButtonElement).type = "button";
+        chip.setAttribute("aria-label", `${step.chip.label}: ${ref.name}`);
+        chip.addEventListener("click", () => ops.card(n));
+        const slip = h("div", "slip");
+        slip.id = `slip-${++slipIds}`;
+        slip.hidden = true;
+        chip.setAttribute("aria-controls", slip.id);
+        chip.setAttribute("aria-expanded", "false");
+        slip.append(h("p", "slip-name", ref.name), h("p", "slip-text", ref.text));
+        if (ref.gloss) slip.append(h("p", "slip-gloss", ref.gloss));
+        li.append(button, chip, slip);
+        list.append(li);
+        return li;
+      }
       chip = h("span", step.chip.unstated ? "chip is-unstated" : "chip", step.chip.label);
     }
     li.append(button, chip);
@@ -131,8 +176,14 @@ function stepList(steps: ProseStep[], conclusionRuns: Run[], list: HTMLOListElem
   return {
     end,
     chipOf: (n: number) => items[n].querySelector<HTMLElement>(".chip-link"),
-    render(cur: number) {
+    render(cur: number, card: number | null = null) {
       items.forEach((li, n) => {
+        const slip = li.querySelector<HTMLElement>(".slip");
+        if (slip) {
+          slip.hidden = n !== card;
+          li.querySelector(".chip-ref")!.setAttribute("aria-expanded", String(n === card));
+          li.classList.toggle("has-slip", n === card);
+        }
         li.classList.toggle("is-active", n === cur);
         li.classList.toggle("is-future", n > cur);
         li.querySelector(".step-main")!.setAttribute("aria-current", n === cur ? "step" : "false");
@@ -222,7 +273,7 @@ function mount(model: ProofModel): Mounted {
   const statementObjects = statementOf(model);
 
   /** Objects each step mentions in its sentence: what lights up when the step is in focus. */
-  const mentions = written.steps.map((s) => new Set(refsOf(s.runs)));
+  const mentions = written.steps.map((s, n) => spokenOf(model, n, s.runs));
 
   // ---- Reused propositions, opened over this one ----------------------------------
   // A step that reuses a proposition (I.1 in I.2) can be opened: a sheet is laid over the page,
@@ -253,9 +304,9 @@ function mount(model: ProofModel): Mounted {
     const n = (id: string) => s.renaming[id] ?? id;
     const mapped = new Set(s.proof.objects.map((o) => n(o.id)));
     const upTo = (k: number) => new Set(s.proof.objects.filter((o) => o.introducedAt <= k).map((o) => n(o.id)));
-    const frames = s.proof.steps.map((st, k) => ({
+    const frames = s.proof.steps.map((_, k) => ({
       visible: upTo(k),
-      lit: new Set([...refsOf(reused.steps[k].runs), ...st.objects.map(n)]),
+      lit: new Set([...spokenOf(s.proof, k, []), ...refsOf(reused.steps[k].runs)].map(n)),
     }));
     frames.push({ visible: upTo(Infinity), lit: new Set([...claimedBy(s.proof)].map(n)) });
     const drag = [...mapped].filter((id) => freeIds.has(id));
@@ -276,7 +327,9 @@ function mount(model: ProofModel): Mounted {
     hover: null as number | null,
     playing: false,
     /** A reused proposition opened over this proof: at which step, and where the reader is in it. */
-    layer: null as { at: number; step: number; hover: number | null } | null,
+    layer: null as { at: number; step: number; hover: number | null; card: number | null } | null,
+    /** A step whose reason is shown (its slip is open). */
+    card: null as number | null,
     /** One object pointed at, by its name in the text or in the figure itself. */
     pointed: null as { id: string; from: "text" | "figure" } | null,
   };
@@ -299,8 +352,19 @@ function mount(model: ProofModel): Mounted {
       : { step: state.step, end: END };
   const moveTo = (n: number) => {
     const v = Math.min(Math.max(n, 0), track().end);
-    if (state.layer) set({ layer: { ...state.layer, step: v } });
-    else set({ step: v });
+    // Moving on puts the reason's slip away.
+    if (state.layer) set({ layer: { ...state.layer, step: v, card: null } });
+    else set({ step: v, card: null });
+  };
+  /** Show what a step's reason says, on that step; again to put it away. */
+  const toggleCard = (n: number) => {
+    stopPlaying();
+    if (state.layer) {
+      const card = state.layer.card === n ? null : n;
+      set({ layer: { ...state.layer, step: n, card } });
+    } else {
+      set({ step: n, card: state.card === n ? null : n });
+    }
   };
   const goTo = (n: number) => {
     stopPlaying();
@@ -330,7 +394,7 @@ function mount(model: ProofModel): Mounted {
     stopPlaying();
     const L = layers.get(at)!;
     history.pushState({ sheet: at }, "");
-    set({ layer: { at, step: L.frames.length - 2, hover: null }, hover: null, pointed: null });
+    set({ layer: { at, step: L.frames.length - 2, hover: null, card: null }, hover: null, pointed: null, card: null });
     sheets.get(at)?.focusStart();
   };
   const finishClose = () => {
@@ -349,7 +413,13 @@ function mount(model: ProofModel): Mounted {
     if (state.layer && (history.state as { sheet?: number } | null)?.sheet === undefined) finishClose();
   };
   window.addEventListener("popstate", onPop);
-  const onKey = (e: KeyboardEvent) => e.key === "Escape" && state.layer && closeLayer();
+  // Escape puts away what is on top: a reason's slip, then a sheet.
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key !== "Escape") return;
+    if (state.layer?.card != null) set({ layer: { ...state.layer, card: null } });
+    else if (!state.layer && state.card !== null) set({ card: null });
+    else if (state.layer) closeLayer();
+  };
   document.addEventListener("keydown", onKey);
 
   // ---- Header ----------------------------------------------------------------
@@ -371,6 +441,7 @@ function mount(model: ProofModel): Mounted {
     go: goTo,
     hover: (n) => set({ hover: n }),
     open: openLayer,
+    card: toggleCard,
   });
   for (const f of written.footnotes) root.end.append(h("p", "footnote", f));
 
@@ -387,7 +458,7 @@ function mount(model: ProofModel): Mounted {
     figure: ReturnType<typeof createFigure>;
     notice: HTMLElement;
     player: PlayerEls;
-    render(cur: number): void;
+    render(cur: number, card: number | null): void;
     focusStart(): void;
   }
   const sheets = new Map<number, Sheet>();
@@ -442,6 +513,7 @@ function mount(model: ProofModel): Mounted {
     const sub = stepList(r.steps, r.conclusion, list, {
       go: goTo,
       hover: (n) => state.layer && set({ layer: { ...state.layer, hover: n } }),
+      card: toggleCard,
     });
     for (const f of written.footnotes) sub.end.append(h("p", "footnote", f));
     const own = h("a", "layer-own", `Open ${r.id} on its own`);
@@ -494,7 +566,7 @@ function mount(model: ProofModel): Mounted {
 
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
   const renderProof = () => {
-    root.render(state.step);
+    root.render(state.step, state.card);
     const open = state.layer !== null;
     document.body.classList.toggle("has-sheet", open);
     // The page underneath can't be reached while a sheet lies on it.
@@ -503,7 +575,7 @@ function mount(model: ProofModel): Mounted {
     for (const [at, S] of sheets) {
       const shown = state.layer?.at === at;
       if (shown) {
-        S.render(state.layer!.step);
+        S.render(state.layer!.step, state.layer!.card);
         if (S.sheet.hidden) {
           S.sheet.hidden = false;
           S.sheet.classList.remove("is-leaving");
@@ -587,7 +659,7 @@ function mount(model: ProofModel): Mounted {
           : atEnd
             ? claimed
             : plusPointed([...mentions[focus], ...model.steps[focus].objects]),
-      dim: !state.layer && (state.hover !== null || atEnd || fromText),
+      dim: !state.layer && (state.hover !== null || atEnd || fromText || state.card !== null),
       // A step that reuses a proposition, in focus: its construction lines, faintly.
       helpers: !state.layer && !atEnd && !atStatement && model.steps[focus].kind === "apply",
     };
@@ -604,7 +676,7 @@ function mount(model: ProofModel): Mounted {
         reach: last,
         only: stuck ? new Set() : L.frames[Math.max(step, hover ?? -1)].visible,
         highlight: fromText ? new Set([pointed!.id]) : k === STATEMENT ? lit : plusPointed(lit),
-        dim: hover !== null || k === L.frames.length - 1 || fromText,
+        dim: hover !== null || k === L.frames.length - 1 || fromText || state.layer.card !== null,
         helpers: true,
         tones: L.tones,
       });
