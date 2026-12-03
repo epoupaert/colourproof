@@ -3,6 +3,7 @@ import I1 from "../proofs/I.1";
 import { createFigure, tones } from "./figure";
 import { dist, type Vec } from "./geometry";
 import { evaluate, type ProofModel, type Scene } from "./model";
+import { prose, type Run } from "./prose";
 
 function el<T extends HTMLElement>(id: string): T {
   const node = document.getElementById(id);
@@ -49,6 +50,60 @@ function createReadout(container: HTMLElement) {
     }
   };
 }
+
+// ---- Written proof -------------------------------------------------------------
+
+function runsTo(parent: HTMLElement, runs: Run[]) {
+  for (const r of runs) {
+    if ("text" in r) {
+      parent.append(r.text);
+    } else {
+      const i = document.createElement("i");
+      i.className = `mention text-${r.tone}`;
+      i.dataset.ref = r.ref;
+      i.textContent = r.label ?? r.ref;
+      parent.append(i);
+    }
+  }
+}
+
+function renderProof(list: HTMLElement) {
+  const p = prose(model);
+  p.steps.forEach((step, n) => {
+    const li = document.createElement("li");
+    li.className = "step";
+    const num = document.createElement("span");
+    num.className = "num";
+    num.textContent = String(n + 1);
+    const text = document.createElement("span");
+    text.className = "step-text";
+    runsTo(text, step.runs);
+    const chip = document.createElement("span");
+    chip.className = step.chip.unstated ? "chip is-unstated" : "chip";
+    chip.textContent = step.chip.label;
+    li.append(num, text, chip);
+    list.append(li);
+  });
+
+  const end = document.createElement("div");
+  end.className = "proof-end";
+  const conclusion = document.createElement("p");
+  conclusion.className = "conclusion";
+  runsTo(conclusion, p.conclusion);
+  const qef = document.createElement("span");
+  qef.className = "qef";
+  qef.textContent = "Q.E.F.";
+  end.append(conclusion, qef);
+  for (const f of p.footnotes) {
+    const note = document.createElement("p");
+    note.className = "footnote";
+    note.textContent = f;
+    end.append(note);
+  }
+  list.after(end);
+}
+
+renderProof(el("steps"));
 
 // ---- Wiring --------------------------------------------------------------------
 

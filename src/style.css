@@ -228,3 +228,67 @@ body {
 .readout-name { font-family: var(--serif); font-size: 17px; }
 .readout-value { font-variant-numeric: tabular-nums; min-width: 3.2em; }
 .readout-note { margin-left: auto; font-size: 13px; font-weight: 400; color: var(--muted); }
+
+/* ---- Written proof ---- */
+.text-alpha { color: var(--alpha); }
+.text-beta { color: var(--beta); }
+.text-ink { color: var(--ink); }
+.text-fill { color: var(--ink); }
+
+.step {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) auto;
+  column-gap: 14px;
+  align-items: start;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid transparent;
+}
+.num {
+  width: 26px;
+  height: 26px;
+  margin-top: 1px;
+  border-radius: 50%;
+  border: 1px solid #cbc6bb;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font: 500 12px/1 var(--sans);
+  color: var(--muted);
+}
+.chip {
+  margin-top: 2px;
+  padding: 6px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  color: var(--muted);
+  font: 500 11.5px/1 var(--sans);
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+.chip.is-unstated { border-style: dashed; }
+
+.proof-end {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 4px 14px 0;
+}
+.conclusion {
+  margin: 0;
+  font-family: var(--serif);
+  font-size: 17.5px;
+  line-height: 1.45;
+}
+.qef {
+  font-family: var(--serif);
+  font-size: 16px;
+  letter-spacing: 0.14em;
+}
+.footnote {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--muted);
+}
