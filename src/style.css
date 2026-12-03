@@ -140,9 +140,7 @@ body {
   background: var(--surface-soft);
 }
 
-.player {
-  min-height: 44px;
-}
+
 
 /* Proof column */
 .eyebrow {
@@ -223,7 +221,8 @@ body {
   font-weight: 500;
   color: #3f3d38;
 }
-.readout-item { display: inline-flex; align-items: center; gap: 8px; }
+.readout-item { display: inline-flex; align-items: center; gap: 8px; transition: opacity 0.3s; }
+.readout-item.is-future { opacity: 0.3; }
 .swatch { width: 18px; height: 3px; border-radius: 2px; }
 .readout-name { font-family: var(--serif); font-size: 17px; }
 .readout-value { font-variant-numeric: tabular-nums; min-width: 3.2em; }
@@ -240,9 +239,33 @@ body {
   grid-template-columns: 28px minmax(0, 1fr) auto;
   column-gap: 14px;
   align-items: start;
+  width: 100%;
   padding: 12px 14px;
   border-radius: 12px;
   border: 1px solid transparent;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, opacity 0.25s;
+}
+.step:hover {
+  background: rgb(255 255 255 / 75%);
+  border-color: var(--line);
+}
+.step.is-future {
+  opacity: 0.42;
+}
+.step.is-active {
+  background: var(--surface);
+  border-color: var(--line-strong);
+  box-shadow: 0 1px 2px rgb(27 27 31 / 5%), 0 6px 18px rgb(27 27 31 / 5%);
+}
+.step.is-active .num {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: #fff;
 }
 .num {
   width: 26px;
@@ -270,6 +293,7 @@ body {
 .chip.is-unstated { border-style: dashed; }
 
 .proof-end {
+  transition: opacity 0.25s;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -291,4 +315,86 @@ body {
   font-size: 13px;
   line-height: 1.5;
   color: var(--muted);
+}
+.proof-end.is-future { opacity: 0.42; }
+
+/* ---- Player ---- */
+.player {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 16px;
+}
+.player-buttons { display: flex; gap: 8px; }
+.ctl {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 44px;
+  height: 44px;
+  padding: 0 14px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  color: var(--ink);
+  font: 500 14px/1 var(--sans);
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+}
+.ctl:hover:not(:disabled) { background: #f0eee8; border-color: #cbc6bb; }
+.ctl:disabled { opacity: 0.4; cursor: default; }
+.ctl.primary { min-width: 116px; background: var(--ink); border-color: var(--ink); color: #fff; }
+.ctl.primary:hover { background: #34343a; }
+.ctl .icon-pause, .ctl.is-playing .icon-play { display: none; }
+.ctl.is-playing .icon-pause { display: block; }
+.pips { flex: 1 1 220px; min-width: 200px; display: flex; gap: 4px; }
+.pip {
+  flex: 1;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+}
+.pip span { display: block; width: 100%; height: 4px; border-radius: 2px; background: var(--line-strong); transition: background 0.2s; }
+.pip.is-done span { background: #8a867e; }
+.pip.is-on span { background: var(--ink); }
+.step-count { font-size: 13px; font-weight: 500; color: var(--muted); white-space: nowrap; }
+
+.ctl:focus-visible, .step:focus-visible, .pip:focus-visible {
+  outline: 2px solid var(--alpha);
+  outline-offset: 2px;
+}
+
+/* ---- Figure: steps, highlighting, draw-in ---- */
+.fig-tick { stroke-width: 2; stroke-linecap: round; }
+.layer-fills > *, .layer-lines > *, .layer-points > *, .layer-labels > * {
+  transition: opacity 0.3s, stroke-width 0.2s;
+}
+.draw {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 0;
+  transition: stroke-dashoffset 0.9s ease, opacity 0.3s, stroke-width 0.2s;
+}
+.is-hidden { opacity: 0; pointer-events: none; }
+.draw.is-hidden { stroke-dashoffset: 1; transition: opacity 0.2s; }
+.is-dim { opacity: 0.22; }
+.fig-fill { transition: opacity 0.5s; }
+.fig-fill.is-dim { opacity: 0.12; }
+.fig-halo.is-dim { opacity: 0.04; }
+.fig-circle.is-lit { stroke-width: 3.4; }
+.fig-segment.is-lit { stroke-width: 5; }
+.fig-label.is-lit { font-weight: 500; }
+
+/* Keep the figure and its controls on screen on a laptop. */
+@media (min-width: 900px) {
+  .layout { justify-content: center; }
+  .figure-col { max-width: max(560px, calc((100vh - 250px) * 4 / 3)); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; }
 }

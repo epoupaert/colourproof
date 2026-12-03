@@ -48,14 +48,27 @@ export function tones(model: ProofModel): Map<string, Tone> {
 }
 
 interface Parts {
+  /** The object this element belongs to (for a tick mark: its segment). */
+  object: string;
+  introducedAt: number;
   shape: SVGElement;
   label?: SVGTextElement;
   halo?: SVGCircleElement;
   handle?: SVGCircleElement;
 }
 
+/** What the proof is showing: which steps are drawn, and which objects stand out. */
+export interface View {
+  /** Objects introduced at or before this step are drawn. */
+  reach: number;
+  /** Objects mentioned by the step in focus. */
+  highlight: Set<string>;
+  /** Fade everything else (while a step is hovered). */
+  dim: boolean;
+}
+
 export interface Figure {
-  render(scene: Scene): void;
+  render(scene: Scene, view: View): void;
 }
 
 export function createFigure(
@@ -90,29 +103,44 @@ export function createFigure(
     return node;
   };
 
+  // pathLength = 1 lets circles and lines "draw themselves in" with one CSS rule.
+  const drawn = { pathLength: 1 };
+
   for (const o of byKind("triangle")) {
-    parts.set(o.id, { shape: svg("polygon", { class: `fig-fill fill-${tone.get(o.id)}` }, fills) });
+    const shape = svg("polygon", { class: `fig-fill fill-${tone.get(o.id)}` }, fills);
+    parts.set(o.id, { object: o.id, introducedAt: o.introducedAt, shape });
   }
   for (const o of byKind("circle")) {
     const t = tone.get(o.id)!;
-    parts.set(o.id, { shape: svg("circle", { class: `fig-circle stroke-${t}` }, lines), label: label(o.id, t) });
+    const shape = svg("circle", { class: `fig-circle draw stroke-${t}`, ...drawn }, lines);
+    parts.set(o.id, { object: o.id, introducedAt: o.introducedAt, shape, label: label(o.id, t) });
   }
   // The given segment is drawn last so it sits on top of the circles' radii.
   const segments = byKind("segment").sort((a, b) => b.introducedAt - a.introducedAt);
   for (const o of segments) {
     const given = o.introducedAt === 0 ? " is-given" : "";
-    parts.set(o.id, { shape: svg("line", { class: `fig-segment stroke-${tone.get(o.id)}${given}` }, lines) });
+    const shape = svg("line", { class: `fig-segment draw stroke-${tone.get(o.id)}${given}`, ...drawn }, lines);
+    parts.set(o.id, { object: o.id, introducedAt: o.introducedAt, shape });
   }
+  // Equal-length tick marks: one per segment, from the first claim that mentions it.
+  model.steps.forEach((step, i) => {
+    if (step.kind !== "claim") return;
+    for (const id of step.objects) {
+      if (parts.has(`tick:${id}`)) continue;
+      const shape = svg("line", { class: "fig-tick stroke-ink" }, lines);
+      parts.set(`tick:${id}`, { object: id, introducedAt: i, shape });
+    }
+  });
   for (const o of model.objects) {
     if (o.kind === "point") {
       const halo = svg("circle", { class: "fig-halo", r: 15 }, points);
       const shape = svg("circle", { class: "fig-point is-free", r: 6.5 }, points);
       const handle = svg("circle", { class: "fig-handle", r: 24 }, handles);
       handle.addEventListener("pointerdown", (e) => startDrag(o.id, e, halo));
-      parts.set(o.id, { shape, halo, handle, label: label(o.id, "ink") });
+      parts.set(o.id, { object: o.id, introducedAt: o.introducedAt, shape, halo, handle, label: label(o.id, "ink") });
     } else if (o.kind === "intersection") {
       const shape = svg("circle", { class: "fig-point is-derived", r: 6 }, points);
-      parts.set(o.id, { shape, label: label(o.id, "ink") });
+      parts.set(o.id, { object: o.id, introducedAt: o.introducedAt, shape, label: label(o.id, "ink") });
     }
   }
 
@@ -157,7 +185,7 @@ export function createFigure(
     for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, String(v));
   };
 
-  function render(scene: Scene) {
+  function render(scene: Scene, view: View) {
     // Labels are pushed away from the centroid of the points.
     const pts = [...scene.values()].flatMap((s) => (s?.kind === "point" ? [s.p] : []));
     const centroid = scale(pts.reduce(add, vec(0, 0)), 1 / Math.max(pts.length, 1));
@@ -170,10 +198,30 @@ export function createFigure(
       return inFrame(d < 1e-6 ? add(p, vec(0, -gap)) : add(p, scale(sub(p, from), gap / d)));
     };
 
-    for (const [id, part] of parts) {
-      const s = scene.get(id) ?? null;
-      for (const node of [part.shape, part.label, part.halo, part.handle]) show(node, s !== null);
+    for (const [key, part] of parts) {
+      const s = scene.get(part.object) ?? null;
+      const nodes = [part.shape, part.label, part.halo, part.handle];
+      for (const node of nodes) show(node, s !== null);
       if (!s) continue;
+
+      const visible = part.introducedAt <= view.reach;
+      const lit = view.highlight.has(part.object);
+      for (const node of nodes) {
+        node?.classList.toggle("is-hidden", !visible);
+        node?.classList.toggle("is-lit", visible && lit);
+        node?.classList.toggle("is-dim", visible && view.dim && !lit);
+      }
+
+      if (key.startsWith("tick:") && s.kind === "segment") {
+        // A short stroke across the middle of the segment.
+        const mid = scale(add(s.a, s.b), 0.5);
+        const d = Math.max(dist(s.a, s.b), 1e-6);
+        const n = vec(-(s.b.y - s.a.y) / d, (s.b.x - s.a.x) / d);
+        const p1 = add(mid, scale(n, 9));
+        const p2 = add(mid, scale(n, -9));
+        place(part.shape, { x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y });
+        continue;
+      }
 
       switch (s.kind) {
         case "point": {
