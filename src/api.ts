@@ -76,6 +76,7 @@ class ProofBuilder {
   constructor(
     private readonly id: string,
     private readonly statement: string,
+    private readonly title: string,
   ) {}
 
   /** The given segment; its endpoints become the free (draggable) points. */
@@ -130,7 +131,14 @@ class ProofBuilder {
     for (const p of [a, b, c]) this.expectPoint(p);
     // The triangle appears with the last step, which establishes it.
     this.add({ kind: "triangle", id: a + b + c, introducedAt: this.steps.length - 1, vertices: [a, b, c] });
-    return { id: this.id, statement: this.statement, objects: this.objects, steps: this.steps, conclusion };
+    return {
+      id: this.id,
+      statement: this.statement,
+      title: this.title,
+      objects: this.objects,
+      steps: this.steps,
+      conclusion,
+    };
   }
 
   // ---- helpers ----
@@ -184,4 +192,5 @@ class ProofBuilder {
   }
 }
 
-export const proof = (id: string, statement: string): ProofBuilder => new ProofBuilder(id, statement);
+export const proof = (id: string, statement: string, options: { title: string }): ProofBuilder =>
+  new ProofBuilder(id, statement, options.title);

@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Euclid I.1 — a proof you can see and touch</title>
+    <title>Euclid — a proof you can see and touch</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -23,16 +23,17 @@
       </div>
       <nav class="breadcrumb" aria-label="Breadcrumb">
         <span>Elements</span><span aria-hidden="true">/</span><span>Book I</span><span aria-hidden="true">/</span>
-        <span class="current">Proposition 1</span>
+        <span id="crumb-current" class="current"></span>
       </nav>
+      <nav id="switcher" class="seg" aria-label="Propositions"></nav>
     </header>
 
     <main class="layout">
       <section class="figure-col" aria-label="Figure">
         <div class="figure-card">
           <div class="figure-overlay">
-            <span class="eyebrow">Figure · I.1</span>
-            <span class="hint">Drag A or B — the construction follows</span>
+            <span id="figure-eyebrow" class="eyebrow"></span>
+            <span id="hint" class="hint"></span>
           </div>
           <div id="figure" class="figure"></div>
           <div id="readout" class="readout"></div>

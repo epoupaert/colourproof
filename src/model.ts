@@ -62,8 +62,11 @@ export type Step =
   | { kind: "claim"; claim: Equality; because?: string; objects: string[]; justification: Justification };
 
 export interface ProofModel {
+  /** "I.1": book and proposition number. */
   id: string;
   statement: string;
+  /** A few words naming the proposition, e.g. for the switcher. */
+  title: string;
   /** In creation order, which is also a valid evaluation order. */
   objects: GeoObject[];
   steps: Step[];

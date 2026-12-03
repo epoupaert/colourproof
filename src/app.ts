@@ -1,9 +1,9 @@
 import "./style.css";
-import I1 from "../proofs/I.1";
+import { PROOFS } from "../proofs";
 import { createFigure, tones } from "./figure";
 import { dist, type Vec } from "./geometry";
 import { evaluate, type ProofModel, type Scene } from "./model";
-import { prose, type Run } from "./prose";
+import { dragHint, eyebrow, prose, type Run } from "./prose";
 
 function el<T extends HTMLElement>(id: string): T {
   const node = document.getElementById(id);
@@ -18,99 +18,6 @@ function h<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, tex
   return node;
 }
 
-const model: ProofModel = I1;
-const written = prose(model);
-const last = model.steps.length - 1;
-
-/** Objects each step mentions in its sentence: what lights up when the step is in focus. */
-const mentions = written.steps.map(
-  (s) => new Set(s.runs.flatMap((r) => ("ref" in r ? [r.ref] : []))),
-);
-
-// ---- Shared state ------------------------------------------------------------
-// The figure and the text never talk to each other: both are drawn from this.
-
-const state = {
-  free: {} as Record<string, Vec>,
-  /** The current step; the whole proof is shown at the start. */
-  step: last,
-  /** A step being hovered or focused in the text, which previews it. */
-  hover: null as number | null,
-  playing: false,
-};
-
-let timer: number | undefined;
-
-function set(patch: Partial<typeof state>) {
-  Object.assign(state, patch);
-  update();
-}
-
-function goTo(step: number) {
-  stopPlaying();
-  set({ step: Math.min(Math.max(step, 0), last) });
-}
-
-function stopPlaying() {
-  if (timer !== undefined) clearInterval(timer);
-  timer = undefined;
-  state.playing = false;
-}
-
-function togglePlay() {
-  if (state.playing) {
-    stopPlaying();
-    update();
-    return;
-  }
-  // Start over when the proof is already complete.
-  set({ playing: true, step: state.step >= last ? 0 : state.step + 1 });
-  timer = window.setInterval(() => {
-    if (state.step >= last) {
-      stopPlaying();
-      update();
-    } else {
-      set({ step: state.step + 1 });
-    }
-  }, 1300);
-}
-
-// ---- Header ------------------------------------------------------------------
-
-el("proof-eyebrow").textContent = "Book I · Proposition 1 · Problem";
-el("proof-title").textContent = model.statement;
-
-// ---- Readout: the lengths of the segments the proof compares -------------------
-
-function createReadout(container: HTMLElement) {
-  const claimed = new Set(model.steps.flatMap((s) => (s.kind === "claim" ? s.objects : [])));
-  const segments = model.objects.filter((o) => o.kind === "segment" && claimed.has(o.id));
-  const tone = tones(model);
-  const values = new Map<string, HTMLElement>();
-  const items = new Map<string, { node: HTMLElement; introducedAt: number }>();
-
-  for (const s of segments) {
-    const item = h("span", "readout-item");
-    const value = h("span", "readout-value");
-    item.append(h("span", `swatch bg-${tone.get(s.id)}`), h("i", "readout-name", s.id), " = ", value);
-    item.firstElementChild!.setAttribute("aria-hidden", "true");
-    values.set(s.id, value);
-    items.set(s.id, { node: item, introducedAt: s.introducedAt });
-    container.append(item);
-  }
-  container.append(h("span", "readout-note", "Equal in every position you drag to."));
-
-  return (scene: Scene, reach: number) => {
-    for (const { node, introducedAt } of items.values()) node.classList.toggle("is-future", introducedAt > reach);
-    for (const [id, node] of values) {
-      const s = scene.get(id);
-      node.textContent = s?.kind === "segment" ? (dist(s.a, s.b) / 100).toFixed(2) : "—";
-    }
-  };
-}
-
-// ---- Written proof -------------------------------------------------------------
-
 function runsTo(parent: HTMLElement, runs: Run[]) {
   for (const r of runs) {
     if ("text" in r) {
@@ -123,90 +30,231 @@ function runsTo(parent: HTMLElement, runs: Run[]) {
   }
 }
 
-function createProof(list: HTMLElement) {
-  const buttons = written.steps.map((step, n) => {
-    const li = document.createElement("li");
-    const button = h("button", "step");
-    button.type = "button";
-    const text = h("span", "step-text");
-    runsTo(text, step.runs);
-    button.append(
-      h("span", "num", String(n + 1)),
-      text,
-      h("span", step.chip.unstated ? "chip is-unstated" : "chip", step.chip.label),
-    );
-    button.addEventListener("click", () => goTo(n));
-    button.addEventListener("pointerenter", (e) => e.pointerType === "mouse" && set({ hover: n }));
-    button.addEventListener("pointerleave", () => set({ hover: null }));
-    button.addEventListener("focus", () => set({ hover: n }));
-    button.addEventListener("blur", () => set({ hover: null }));
-    li.append(button);
-    list.append(li);
-    return button;
-  });
+/** What the page's fixed controls (player buttons) act on: the proposition on screen. */
+interface Mounted {
+  prev(): void;
+  next(): void;
+  togglePlay(): void;
+  destroy(): void;
+}
 
-  const end = h("div", "proof-end");
-  const conclusion = h("p", "conclusion");
-  runsTo(conclusion, written.conclusion);
-  end.append(conclusion, h("span", "qef", "Q.E.F."));
-  for (const f of written.footnotes) end.append(h("p", "footnote", f));
-  list.after(end);
+/** Build the page for one proposition. */
+function mount(model: ProofModel): Mounted {
+  const written = prose(model);
+  const last = model.steps.length - 1;
 
-  return () => {
-    buttons.forEach((b, n) => {
-      b.classList.toggle("is-active", n === state.step);
-      b.classList.toggle("is-future", n > state.step);
-      b.setAttribute("aria-current", n === state.step ? "step" : "false");
+  /** Objects each step mentions in its sentence: what lights up when the step is in focus. */
+  const mentions = written.steps.map((s) => new Set(s.runs.flatMap((r) => ("ref" in r ? [r.ref] : []))));
+
+  // ---- Shared state ----------------------------------------------------------
+  // The figure and the text never talk to each other: both are drawn from this.
+
+  const state = {
+    free: {} as Record<string, Vec>,
+    /** The current step; the whole proof is shown at the start. */
+    step: last,
+    /** A step being hovered or focused in the text, which previews it. */
+    hover: null as number | null,
+    playing: false,
+  };
+  let timer: number | undefined;
+
+  const set = (patch: Partial<typeof state>) => {
+    Object.assign(state, patch);
+    update();
+  };
+  const stopPlaying = () => {
+    if (timer !== undefined) clearInterval(timer);
+    timer = undefined;
+    state.playing = false;
+  };
+  const goTo = (step: number) => {
+    stopPlaying();
+    set({ step: Math.min(Math.max(step, 0), last) });
+  };
+  const togglePlay = () => {
+    if (state.playing) {
+      stopPlaying();
+      update();
+      return;
+    }
+    // Start over when the proof is already complete.
+    set({ playing: true, step: state.step >= last ? 0 : state.step + 1 });
+    timer = window.setInterval(() => {
+      if (state.step >= last) {
+        stopPlaying();
+        update();
+      } else {
+        set({ step: state.step + 1 });
+      }
+    }, 1300);
+  };
+
+  // ---- Header ----------------------------------------------------------------
+
+  const [, number] = model.id.split(".");
+  document.title = `Euclid ${model.id} — a proof you can see and touch`;
+  el("crumb-current").textContent = `Proposition ${number}`;
+  el("figure-eyebrow").textContent = `Figure · ${model.id}`;
+  el("hint").textContent = dragHint(model);
+  el("proof-eyebrow").textContent = eyebrow(model);
+  el("proof-title").textContent = model.statement;
+
+  // ---- Readout: the lengths of the segments the proof compares -----------------
+
+  const renderReadout = (() => {
+    const container = el("readout");
+    const claimed = new Set(model.steps.flatMap((s) => (s.kind === "claim" ? s.objects : [])));
+    const segments = model.objects.filter((o) => o.kind === "segment" && claimed.has(o.id));
+    const tone = tones(model);
+    const items = new Map<string, { node: HTMLElement; value: HTMLElement; introducedAt: number }>();
+
+    for (const s of segments) {
+      const item = h("span", "readout-item");
+      const value = h("span", "readout-value");
+      const swatch = h("span", `swatch bg-${tone.get(s.id)}`);
+      swatch.setAttribute("aria-hidden", "true");
+      item.append(swatch, h("i", "readout-name", s.id), " = ", value);
+      items.set(s.id, { node: item, value, introducedAt: s.introducedAt });
+      container.append(item);
+    }
+    container.append(h("span", "readout-note", "Equal in every position you drag to."));
+
+    return (scene: Scene, reach: number) => {
+      for (const [id, { node, value, introducedAt }] of items) {
+        node.classList.toggle("is-future", introducedAt > reach);
+        const s = scene.get(id);
+        value.textContent = s?.kind === "segment" ? (dist(s.a, s.b) / 100).toFixed(2) : "—";
+      }
+    };
+  })();
+
+  // ---- Written proof -----------------------------------------------------------
+
+  const proofEnd = h("div", "proof-end");
+  const renderProof = (() => {
+    const list = el("steps");
+    const buttons = written.steps.map((step, n) => {
+      const li = document.createElement("li");
+      const button = h("button", "step");
+      button.type = "button";
+      const text = h("span", "step-text");
+      runsTo(text, step.runs);
+      button.append(
+        h("span", "num", String(n + 1)),
+        text,
+        h("span", step.chip.unstated ? "chip is-unstated" : "chip", step.chip.label),
+      );
+      button.addEventListener("click", () => goTo(n));
+      button.addEventListener("pointerenter", (e) => e.pointerType === "mouse" && set({ hover: n }));
+      button.addEventListener("pointerleave", () => set({ hover: null }));
+      button.addEventListener("focus", () => set({ hover: n }));
+      button.addEventListener("blur", () => set({ hover: null }));
+      li.append(button);
+      list.append(li);
+      return button;
     });
-    end.classList.toggle("is-future", state.step < last);
+
+    const conclusion = h("p", "conclusion");
+    runsTo(conclusion, written.conclusion);
+    proofEnd.append(conclusion, h("span", "qef", "Q.E.F."));
+    for (const f of written.footnotes) proofEnd.append(h("p", "footnote", f));
+    list.after(proofEnd);
+
+    return () => {
+      buttons.forEach((b, n) => {
+        b.classList.toggle("is-active", n === state.step);
+        b.classList.toggle("is-future", n > state.step);
+        b.setAttribute("aria-current", n === state.step ? "step" : "false");
+      });
+      proofEnd.classList.toggle("is-future", state.step < last);
+    };
+  })();
+
+  // ---- Player ------------------------------------------------------------------
+
+  const renderPlayer = (() => {
+    const pips = model.steps.map((_, n) => {
+      const b = h("button", "pip");
+      b.type = "button";
+      b.setAttribute("aria-label", `Go to step ${n + 1}`);
+      b.append(h("span", ""));
+      b.addEventListener("click", () => goTo(n));
+      el("pips").append(b);
+      return b;
+    });
+
+    return () => {
+      pips.forEach((b, n) => {
+        b.classList.toggle("is-on", n === state.step);
+        b.classList.toggle("is-done", n < state.step);
+      });
+      el("play").classList.toggle("is-playing", state.playing);
+      el("play-label").textContent = state.playing ? "Pause" : "Play";
+      el<HTMLButtonElement>("prev").disabled = state.step === 0;
+      el<HTMLButtonElement>("next").disabled = state.step === last;
+      el("step-count").textContent = `Step ${state.step + 1} of ${model.steps.length}`;
+    };
+  })();
+
+  // ---- Wiring --------------------------------------------------------------------
+
+  const figure = createFigure(el("figure"), model, (id, p) => set({ free: { ...state.free, [id]: p } }));
+
+  function update() {
+    const scene = evaluate(model, state.free);
+    // Hovering a later step previews it.
+    const reach = Math.max(state.step, state.hover ?? -1);
+    figure.render(scene, { reach, highlight: mentions[state.hover ?? state.step], dim: state.hover !== null });
+    renderReadout(scene, reach);
+    renderProof();
+    renderPlayer();
+  }
+
+  update();
+
+  return {
+    prev: () => goTo(state.step - 1),
+    next: () => goTo(state.step + 1),
+    togglePlay,
+    destroy() {
+      stopPlaying();
+      for (const id of ["figure", "readout", "steps", "pips"]) el(id).replaceChildren();
+      proofEnd.remove();
+    },
   };
 }
 
-// ---- Player ----------------------------------------------------------------------
+// ---- Switching between propositions -------------------------------------------------
+// The URL hash (#I.1, #I.2) says which proposition is on screen.
 
-function createPlayer() {
-  el("prev").addEventListener("click", () => goTo(state.step - 1));
-  el("next").addEventListener("click", () => goTo(state.step + 1));
-  el("play").addEventListener("click", togglePlay);
+const byHash = () => PROOFS.find((p) => `#${p.id}` === location.hash) ?? PROOFS[0];
 
-  const pips = model.steps.map((_, n) => {
-    const b = h("button", "pip");
-    b.type = "button";
-    b.setAttribute("aria-label", `Go to step ${n + 1}`);
-    b.append(h("span", ""));
-    b.addEventListener("click", () => goTo(n));
-    el("pips").append(b);
-    return b;
-  });
+const switcher = el("switcher");
+const links = PROOFS.map((p) => {
+  const a = h("a", "seg-item");
+  a.href = `#${p.id}`;
+  a.append(p.id, " ", h("span", "seg-sub", p.title));
+  switcher.append(a);
+  return { a, id: p.id };
+});
 
-  return () => {
-    pips.forEach((b, n) => {
-      b.classList.toggle("is-on", n === state.step);
-      b.classList.toggle("is-done", n < state.step);
-    });
-    el("play").classList.toggle("is-playing", state.playing);
-    el("play-label").textContent = state.playing ? "Pause" : "Play";
-    el<HTMLButtonElement>("prev").disabled = state.step === 0;
-    el<HTMLButtonElement>("next").disabled = state.step === last;
-    el("step-count").textContent = `Step ${state.step + 1} of ${model.steps.length}`;
-  };
+let current: Mounted | null = null;
+
+function show() {
+  const model = byHash();
+  current?.destroy();
+  current = mount(model);
+  for (const { a, id } of links) {
+    const on = id === model.id;
+    a.classList.toggle("is-on", on);
+    if (on) a.setAttribute("aria-current", "page");
+    else a.removeAttribute("aria-current");
+  }
 }
 
-// ---- Wiring --------------------------------------------------------------------
-
-const figure = createFigure(el("figure"), model, (id, p) => set({ free: { ...state.free, [id]: p } }));
-const renderReadout = createReadout(el("readout"));
-const renderProof = createProof(el("steps"));
-const renderPlayer = createPlayer();
-
-function update() {
-  const scene = evaluate(model, state.free);
-  // Hovering a later step previews it.
-  const reach = Math.max(state.step, state.hover ?? -1);
-  figure.render(scene, { reach, highlight: mentions[state.hover ?? state.step], dim: state.hover !== null });
-  renderReadout(scene, reach);
-  renderProof();
-  renderPlayer();
-}
-
-update();
+el("prev").addEventListener("click", () => current?.prev());
+el("next").addEventListener("click", () => current?.next());
+el("play").addEventListener("click", () => current?.togglePlay());
+window.addEventListener("hashchange", show);
+show();

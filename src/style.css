@@ -398,3 +398,25 @@ body {
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }
 }
+
+/* ---- Proposition switcher ---- */
+.topbar { justify-content: space-between; }
+.topbar .breadcrumb { margin-right: auto; }
+.seg { display: inline-flex; padding: 4px; gap: 4px; border-radius: 12px; background: #eceae4; }
+.seg-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: 9px;
+  color: #3f3d38;
+  text-decoration: none;
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.seg-item:hover { color: var(--ink); background: rgb(255 255 255 / 60%); }
+.seg-item.is-on { background: var(--surface); color: var(--ink); box-shadow: 0 1px 2px rgb(27 27 31 / 8%); }
+.seg-sub { font-weight: 400; color: var(--muted); }
+.seg-item:focus-visible { outline: 2px solid var(--alpha); outline-offset: 2px; }

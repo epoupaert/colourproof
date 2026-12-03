@@ -122,3 +122,19 @@ const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /** Plain text of some runs, e.g. for tests and accessibility. */
 export const plain = (runs: Run[]): string =>
   runs.map((r) => ("text" in r ? r.text : (r.label ?? r.ref))).join("").replace(/\u00a0/g, " ");
+
+// ---- Page text around the proof ------------------------------------------------
+
+/** "Book I · Proposition 1 · Problem" */
+export function eyebrow(model: ProofModel): string {
+  const [book, number] = model.id.split(".");
+  // Every proposition so far ends in Q.E.F.: a problem (a construction), not a theorem.
+  return `Book ${book} · Proposition ${number} · Problem`;
+}
+
+/** "Drag A or B", "Drag A, B or C": the free points, which the reader can move. */
+export function dragHint(model: ProofModel): string {
+  const free = model.objects.filter((o) => o.kind === "point").map((o) => o.id);
+  const names = free.length > 1 ? `${free.slice(0, -1).join(", ")} or ${free[free.length - 1]}` : free[0];
+  return `Drag ${names} — the construction follows`;
+}

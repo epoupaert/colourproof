@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import I1 from "../proofs/I.1";
-import { plain, prose } from "./prose";
+import { dragHint, eyebrow, plain, prose } from "./prose";
 
 describe("written proof of I.1", () => {
   const p = prose(I1);
@@ -38,5 +38,12 @@ describe("written proof of I.1", () => {
       ["CA", "alpha"],
       ["AB", "ink"],
     ]);
+  });
+});
+
+describe("page text for I.1", () => {
+  it("names the proposition and the points to drag", () => {
+    expect(eyebrow(I1)).toBe("Book I · Proposition 1 · Problem");
+    expect(dragHint(I1)).toBe("Drag A or B — the construction follows");
   });
 });
