@@ -18,15 +18,27 @@ function h<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, tex
   return node;
 }
 
+/** What a mention does when pointed at: set by each mounted proposition. */
+let onMention: (id: string | null) => void = () => {};
+
+/** A name in the text that stands for an object of the figure: pointing at it shows that object. */
+function mentionOf(node: HTMLElement, id: string) {
+  node.dataset.ref = id;
+  node.addEventListener("pointerenter", (e) => e.pointerType === "mouse" && onMention(id));
+  node.addEventListener("pointerleave", (e) => e.pointerType === "mouse" && onMention(null));
+  // No hover on touch: a tap shows the object for a moment.
+  node.addEventListener("pointerdown", (e) => {
+    if (e.pointerType === "mouse") return;
+    onMention(id);
+    window.setTimeout(() => onMention(null), 1200);
+  });
+  return node;
+}
+
 function runsTo(parent: HTMLElement, runs: Run[]) {
   for (const r of runs) {
-    if ("text" in r) {
-      parent.append(r.text);
-    } else {
-      const i = h("i", `mention text-${r.tone}`, r.label ?? r.ref);
-      i.dataset.ref = r.ref;
-      parent.append(i);
-    }
+    if ("text" in r) parent.append(r.text);
+    else parent.append(mentionOf(h("i", `mention text-${r.tone}`, r.label ?? r.ref), r.ref));
   }
 }
 
@@ -88,6 +100,8 @@ function mount(model: ProofModel): Mounted {
     playing: false,
     /** Steps that reuse a proposition and are shown unfolded. */
     unfolded: new Set<number>(),
+    /** One object pointed at, by its name in the text or in the figure itself. */
+    pointed: null as { id: string; from: "text" | "figure" } | null,
   };
   let timer: number | undefined;
 
@@ -150,7 +164,7 @@ function mount(model: ProofModel): Mounted {
       if (i > 0) item.append(h("span", "readout-eq", "="));
       const swatch = h("span", `swatch bg-${tone.get(s.id)}`);
       swatch.setAttribute("aria-hidden", "true");
-      item.append(swatch, h("i", `readout-name text-${tone.get(s.id)}`, s.id));
+      item.append(swatch, mentionOf(h("i", `readout-name mention text-${tone.get(s.id)}`, s.id), s.id));
       items.set(s.id, { node: item, introducedAt: s.introducedAt });
       chain.append(item);
     });
@@ -298,7 +312,14 @@ function mount(model: ProofModel): Mounted {
 
   // ---- Wiring --------------------------------------------------------------------
 
-  const figure = createFigure(el("figure"), model, (id, p) => set({ free: { ...state.free, [id]: p } }));
+  const figure = createFigure(
+    el("figure"),
+    model,
+    (id, p) => set({ free: { ...state.free, [id]: p } }),
+    (id) => set({ pointed: id ? { id, from: "figure" } : null }),
+  );
+  onMention = (id) => set({ pointed: id ? { id, from: "text" } : null });
+  const mentionNodes = [...document.querySelectorAll<HTMLElement>("#steps .mention, .proof-end .mention, #readout .mention")];
 
   function update() {
     const scene = evaluate(model, state.free);
@@ -308,15 +329,20 @@ function mount(model: ProofModel): Mounted {
     const reach = stuck ? 0 : Math.min(Math.max(state.step, state.hover ?? -1), last);
     const atEnd = focus === END;
     const atStatement = focus === STATEMENT;
+    const pointed = state.pointed;
     figure.render(scene, {
       reach,
-      // At the conclusion, only what it claims stands out; on the statement, also what is given.
-      highlight: atStatement
-        ? statementObjects
-        : atEnd
-          ? claimed
-          : new Set([...mentions[focus], ...model.steps[focus].objects]),
-      dim: state.hover !== null || atEnd,
+      // A name pointed at in the text: that object alone. At the conclusion, only what it claims
+      // stands out; on the statement, also what is given.
+      highlight:
+        pointed?.from === "text"
+          ? new Set([pointed.id])
+          : atStatement
+            ? statementObjects
+            : atEnd
+              ? claimed
+              : new Set([...mentions[focus], ...model.steps[focus].objects, ...(pointed ? [pointed.id] : [])]),
+      dim: state.hover !== null || atEnd || pointed?.from === "text",
       helpers: !atEnd && !atStatement && model.steps[focus].kind === "apply" && state.unfolded.has(focus),
     });
     notice.hidden = !stuck;
@@ -325,6 +351,8 @@ function mount(model: ProofModel): Mounted {
       notice.textContent = `${a} sits on ${b}, so there is no line ${stuck.id} to build on. Drag them apart.`;
     }
     renderReadout(reach);
+    // An object pointed at in the figure: every place the text names it.
+    for (const node of mentionNodes) node.classList.toggle("is-pointed", node.dataset.ref === pointed?.id);
     renderProof();
     renderPlayer();
   }
@@ -339,6 +367,7 @@ function mount(model: ProofModel): Mounted {
     togglePlay,
     destroy() {
       stopPlaying();
+      onMention = () => {};
       for (const id of ["figure", "readout", "steps", "pips"]) el(id).replaceChildren();
       el("notice").hidden = true;
       proofEnd.remove();

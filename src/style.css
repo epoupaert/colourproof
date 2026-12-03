@@ -537,3 +537,12 @@ body {
 #proof-title { cursor: default; border-radius: 8px; transition: color 0.15s; }
 #proof-title:hover { color: #000; }
 #proof-title:focus-visible { outline: 2px solid var(--ink); outline-offset: 4px; }
+
+/* ---- One object pointed at ---- */
+.fig-hit { fill: none; stroke: transparent; stroke-width: 16; pointer-events: stroke; }
+.hits-points .fig-hit { fill: transparent; stroke: none; pointer-events: fill; }
+.fig-hit.is-area { fill: transparent; stroke: none; pointer-events: fill; }
+.fig-hit.is-hidden { pointer-events: none; }
+.mention { border-radius: 3px; transition: background 0.15s, box-shadow 0.15s; }
+.mention.is-pointed { background: rgb(233 179 42 / 32%); box-shadow: 0 0 0 2px rgb(233 179 42 / 32%); }
+@media (hover: hover) { .mention:hover { background: rgb(27 27 31 / 7%); box-shadow: 0 0 0 2px rgb(27 27 31 / 7%); } }

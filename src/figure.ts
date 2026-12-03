@@ -75,6 +75,8 @@ interface Parts {
   overlay?: boolean;
   shape: SVGElement;
   label?: SVGTextElement;
+  /** An invisible, wider shape that catches the pointer, for hovering thin lines. */
+  hit?: SVGElement;
   halo?: SVGCircleElement;
   handle?: SVGCircleElement;
 }
@@ -99,6 +101,8 @@ export function createFigure(
   container: HTMLElement,
   model: ProofModel,
   onDrag: (pointId: string, p: Vec) => void,
+  /** The pointer is over an object of the figure (null: over none). */
+  onHover: (id: string | null) => void = () => {},
 ): Figure {
   const tone = tones(model);
   const root = svg(
@@ -119,7 +123,22 @@ export function createFigure(
   const segs = layer("segments");
   const points = layer("points");
   const labels = layer("labels");
+  // Hit areas, back to front: a triangle's inside, circles, lines (longest first, so the shortest
+  // of lines lying along each other wins: AL over DE), points.
+  const hits = layer("hits");
+  const hitLayer = (name: string) => svg("g", { class: `hits-${name}` }, hits);
+  const hitFills = hitLayer("fills");
+  const hitCircles = hitLayer("circles");
+  const hitLines = hitLayer("lines");
+  const hitPoints = hitLayer("points");
   const handles = layer("handles");
+
+  const hitArea = (tag: "polygon" | "circle" | "line", id: string, into: SVGElement) => {
+    const node = svg(tag, { class: `fig-hit${tag === "polygon" ? " is-area" : ""}` }, into);
+    node.addEventListener("pointerenter", (e) => !dragging && (e as PointerEvent).pointerType === "mouse" && onHover(id));
+    node.addEventListener("pointerleave", () => !dragging && onHover(null));
+    return node;
+  };
 
   const parts = new Map<string, Parts>();
   const byKind = (k: GeoObject["kind"]) => model.objects.filter((o) => o.kind === k);
@@ -134,7 +153,7 @@ export function createFigure(
 
   for (const o of byKind("triangle")) {
     const shape = svg("polygon", { class: `fig-fill fill-${tone.get(o.id)}` }, fills);
-    parts.set(o.id, { object: o.id, introducedAt: o.introducedAt, shape });
+    parts.set(o.id, { object: o.id, introducedAt: o.introducedAt, shape, hit: hitArea("polygon", o.id, hitFills) });
   }
   for (const o of model.objects) {
     if (o.kind !== "circle") continue;
@@ -144,12 +163,13 @@ export function createFigure(
       parts.set(o.id, { object: o.id, introducedAt: o.introducedAt, helper: true, shape });
     } else {
       const shape = svg("circle", { class: `fig-circle draw stroke-${t}`, ...drawn }, lines);
-      parts.set(o.id, { object: o.id, introducedAt: o.introducedAt, shape, label: label(o.id, t) });
+      const hit = hitArea("circle", o.id, hitCircles);
+      parts.set(o.id, { object: o.id, introducedAt: o.introducedAt, shape, label: label(o.id, t), hit });
     }
   }
   for (const o of byKind("extension")) {
     const shape = svg("line", { class: "fig-extension draw stroke-ink", ...drawn }, lines);
-    parts.set(o.id, { object: o.id, introducedAt: o.introducedAt, shape });
+    parts.set(o.id, { object: o.id, introducedAt: o.introducedAt, shape, hit: hitArea("line", o.id, hitLines) });
   }
   // Later segments first, so the given one sits on top. Segments only named by claims (BG, DL…)
   // lie along other lines: they go underneath, so the triangle's sides stay visible on top of them.
@@ -157,7 +177,8 @@ export function createFigure(
   for (const o of segments) {
     const kind = o.overlay ? " is-overlay" : o.introducedAt === 0 ? " is-given" : "";
     const shape = svg("line", { class: `fig-segment draw stroke-${tone.get(o.id)}${kind}`, ...drawn }, o.overlay ? overlays : segs);
-    parts.set(o.id, { object: o.id, introducedAt: o.introducedAt, shape, overlay: o.overlay });
+    const hit = hitArea("line", o.id, hitLines);
+    parts.set(o.id, { object: o.id, introducedAt: o.introducedAt, shape, overlay: o.overlay, hit });
   }
   // Equal-length tick marks: one per segment, from the first claim that mentions it.
   model.steps.forEach((step, i) => {
@@ -174,11 +195,15 @@ export function createFigure(
       const shape = svg("circle", { class: "fig-point is-free", r: 6.5 }, points);
       const handle = svg("circle", { class: "fig-handle", r: 24 }, handles);
       handle.addEventListener("pointerdown", (e) => startDrag(o.id, e, halo));
+      handle.addEventListener("pointerenter", (e) => !dragging && e.pointerType === "mouse" && onHover(o.id));
+      handle.addEventListener("pointerleave", () => !dragging && onHover(null));
       parts.set(o.id, { object: o.id, introducedAt: o.introducedAt, shape, halo, handle, label: label(o.id, "ink") });
     } else if (o.kind === "intersection" || o.kind === "circleLine") {
       const shape = svg("circle", { class: "fig-point is-derived", r: 6 }, points);
       const line = o.kind === "circleLine" ? o.line : undefined;
-      parts.set(o.id, { object: o.id, introducedAt: o.introducedAt, shape, label: label(o.id, "ink"), line });
+      const hit = hitArea("circle", o.id, hitPoints);
+      hit.setAttribute("r", "14");
+      parts.set(o.id, { object: o.id, introducedAt: o.introducedAt, shape, label: label(o.id, "ink"), line, hit });
     } else if (o.kind === "end") {
       const shape = label(o.id, "ink");
       shape.classList.add("is-end");
@@ -257,10 +282,20 @@ export function createFigure(
       .filter((p) => p.overlay)
       .sort((a, b) => lengthOf(b.object) - lengthOf(a.object))
       .forEach((p) => overlays.appendChild(p.shape));
+    const reachOf = (id: string) => {
+      const s = scene.get(id);
+      return s?.kind === "segment" ? dist(s.a, s.b) : s?.kind === "ray" ? dist(s.a, s.end) : 0;
+    };
+    const order = [...parts.values()]
+      .filter((p) => p.hit?.parentNode === hitLines)
+      .sort((a, b) => reachOf(b.object) - reachOf(a.object))
+      .map((p) => p.hit!);
+    // Moving a node under the pointer fires leave and enter again: only reorder when needed.
+    if (order.some((node, i) => hitLines.children[i] !== node)) hitLines.append(...order);
 
     for (const [key, part] of parts) {
       const s = scene.get(part.object) ?? null;
-      const nodes = [part.shape, part.label, part.halo, part.handle];
+      const nodes = [part.shape, part.label, part.halo, part.handle, part.hit];
       for (const node of nodes) show(node, s !== null);
       if (!s) continue;
 
@@ -292,7 +327,7 @@ export function createFigure(
             place(part.shape, { x: at.x, y: at.y });
             break;
           }
-          for (const node of [part.shape, part.halo, part.handle]) if (node) place(node, { cx: s.p.x, cy: s.p.y });
+          for (const node of [part.shape, part.halo, part.handle, part.hit]) if (node) place(node, { cx: s.p.x, cy: s.p.y });
           let at = awayFrom(centroid, s.p, 26);
           if (u) {
             // A point on a line: beside the line, on the side away from the figure.
@@ -304,20 +339,21 @@ export function createFigure(
           break;
         }
         case "segment":
-          place(part.shape, { x1: s.a.x, y1: s.a.y, x2: s.b.x, y2: s.b.y });
+          for (const node of [part.shape, part.hit]) if (node) place(node, { x1: s.a.x, y1: s.a.y, x2: s.b.x, y2: s.b.y });
           break;
         case "ray":
-          place(part.shape, { x1: s.a.x, y1: s.a.y, x2: s.end.x, y2: s.end.y });
+          for (const node of [part.shape, part.hit]) if (node) place(node, { x1: s.a.x, y1: s.a.y, x2: s.end.x, y2: s.end.y });
           break;
         case "circle": {
-          place(part.shape, { cx: s.c.x, cy: s.c.y, r: s.r });
+          for (const node of [part.shape, part.hit]) if (node) place(node, { cx: s.c.x, cy: s.c.y, r: s.r });
           // On the far side of the circle from the figure, just outside it.
           const at = awayFrom(centroid, s.c, s.r + 20);
           if (part.label) place(part.label, { x: at.x, y: at.y });
           break;
         }
         case "triangle":
-          place(part.shape, { points: s.pts.map((p) => `${p.x},${p.y}`).join(" ") });
+          for (const node of [part.shape, part.hit])
+            if (node) place(node, { points: s.pts.map((p) => `${p.x},${p.y}`).join(" ") });
           break;
       }
     }
