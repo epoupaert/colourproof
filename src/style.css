@@ -394,7 +394,7 @@ body {
 .pip.is-on span { background: var(--ink); }
 .step-count { font-size: 13px; font-weight: 500; color: var(--muted); white-space: nowrap; }
 
-.ctl:focus-visible, .step-main:focus-visible, .pip:focus-visible, .disclosure:focus-visible, .chip-link:focus-visible {
+.ctl:focus-visible, .step-main:focus-visible, .pip:focus-visible, .chip-link:focus-visible, .crumb-back:focus-visible, .layer-close:focus-visible {
   outline: 2px solid var(--alpha);
   outline-offset: 2px;
 }
@@ -488,6 +488,8 @@ body {
 
 /* ---- A step that reuses a proposition ---- */
 .chip-link {
+  cursor: pointer;
+  font-family: inherit;
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -498,40 +500,6 @@ body {
 }
 .chip-link:hover { background: var(--ink); color: #fff; }
 .chip-arrow { font-size: 11px; }
-.step-more { grid-column: 1 / -1; padding: 0 0 10px 56px; }
-.disclosure {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 32px;
-  padding: 0 10px;
-  margin-left: -10px;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--muted);
-  font: 500 13px/1 var(--sans);
-  cursor: pointer;
-}
-.disclosure::before { content: "›"; font-size: 16px; transition: transform 0.2s; }
-.is-unfolded .disclosure::before { transform: rotate(90deg); }
-.disclosure:hover { background: #eceae4; color: var(--ink); }
-.substeps {
-  display: none;
-  list-style: none;
-  margin: 6px 0 2px;
-  padding: 12px 14px;
-  border-radius: 10px;
-  background: #f0eee8;
-  flex-direction: column;
-  gap: 8px;
-  font-size: 15.5px;
-  line-height: 1.4;
-  color: #3f3d38;
-}
-.is-unfolded .substeps { display: flex; }
-.substep { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; gap: 8px; align-items: baseline; }
-.substep-num { font: 500 11.5px/1 var(--sans); color: var(--muted); }
 
 /* ---- The statement: hover or focus shows what it speaks of ---- */
 #proof-title { cursor: default; border-radius: 8px; transition: color 0.15s; }
@@ -546,3 +514,55 @@ body {
 .mention { border-radius: 3px; transition: background 0.15s, box-shadow 0.15s; }
 .mention.is-pointed { background: rgb(233 179 42 / 32%); box-shadow: 0 0 0 2px rgb(233 179 42 / 32%); }
 @media (hover: hover) { .mention:hover { background: rgb(27 27 31 / 7%); box-shadow: 0 0 0 2px rgb(27 27 31 / 7%); } }
+
+/* ---- A reused proposition, opened over the proof ---- */
+.has-layer > .eyebrow,
+.has-layer > .proof-title,
+.has-layer > .steps,
+.has-layer > .proof-end { display: none; }
+.layer { display: flex; flex-direction: column; gap: 14px; }
+.layer[hidden] { display: none; }
+.layer-crumbs {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font: 500 13px/1.2 var(--sans);
+  color: var(--muted);
+}
+.crumb-back {
+  min-height: 32px;
+  padding: 0 10px;
+  margin-left: -10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.crumb-back:hover { background: #eceae4; }
+.crumb-sep { color: #b3aea4; }
+.crumb-here { color: var(--ink); }
+.layer-close {
+  margin-left: auto;
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--line-strong);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--ink);
+  font: 400 20px/1 var(--sans);
+  cursor: pointer;
+}
+.layer-close:hover { background: var(--ink); color: #fff; }
+.layer-note { margin: -4px 0 0; font-size: 14px; line-height: 1.45; color: var(--muted); }
+.layer-own { font-size: 13px; color: var(--ink); text-underline-offset: 3px; }
+.is-opened .fig-helper { stroke-dasharray: none; stroke-width: 2.4; opacity: 1; }
+.is-opened .fig-helper.stroke-alpha { stroke: var(--alpha); }
+.is-opened .fig-helper.stroke-beta { stroke: var(--beta); }
+.is-opened .fig-helper.is-dim { opacity: 0.22; }
+.is-opened .fig-helper.is-hidden { opacity: 0; }
+.is-opened .fig-helper.is-lit { stroke-width: 3.4; }

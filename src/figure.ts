@@ -89,8 +89,14 @@ export interface View {
   highlight: Set<string>;
   /** Fade everything else (while a step is hovered). */
   dim: boolean;
-  /** Show the helpers of a reused proposition (its step is unfolded and in focus). */
+  /** Show the helpers of a reused proposition (its step is in focus, or opened). */
   helpers: boolean;
+  /** When set, only these objects are drawn, whatever the reach (a reused proposition, opened). */
+  only?: Set<string>;
+  /** Objects drawn faint, as context. */
+  faint?: Set<string>;
+  /** Colours that replace the figure's own (a reused proposition drawn in its own colours). */
+  tones?: Map<string, Tone>;
 }
 
 export interface Figure {
@@ -159,7 +165,7 @@ export function createFigure(
     if (o.kind !== "circle") continue;
     const t = tone.get(o.id)!;
     if (o.helper) {
-      const shape = svg("circle", { class: "fig-helper" }, lines);
+      const shape = svg("circle", { class: "fig-helper stroke-ink" }, lines);
       parts.set(o.id, { object: o.id, introducedAt: o.introducedAt, helper: true, shape });
     } else {
       const shape = svg("circle", { class: `fig-circle draw stroke-${t}`, ...drawn }, lines);
@@ -299,12 +305,25 @@ export function createFigure(
       for (const node of nodes) show(node, s !== null);
       if (!s) continue;
 
-      const visible = part.introducedAt <= view.reach && (!part.helper || view.helpers);
+      // Colours: the figure's own, unless the view gives others.
+      const t = view.tones?.get(part.object) ?? tone.get(part.object);
+      if (t && !key.startsWith("tick:")) {
+        for (const node of [part.shape, part.label]) {
+          if (!node) continue;
+          for (const c of [...node.classList]) if (/^(stroke|fill)-/.test(c)) node.classList.replace(c, c.replace(/-.*/, `-${t}`));
+        }
+      }
+      root.classList.toggle("is-opened", view.only !== undefined);
+
+      const visible = view.only
+        ? view.only.has(part.object) && !key.startsWith("tick:")
+        : part.introducedAt <= view.reach && (!part.helper || view.helpers);
       const lit = view.highlight.has(part.object);
+      const faint = view.faint?.has(part.object) ?? false;
       for (const node of nodes) {
         node?.classList.toggle("is-hidden", !visible);
         node?.classList.toggle("is-lit", visible && lit);
-        node?.classList.toggle("is-dim", visible && view.dim && !lit);
+        node?.classList.toggle("is-dim", visible && ((view.dim && !lit) || faint));
       }
 
       if (key.startsWith("tick:") && s.kind === "segment") {

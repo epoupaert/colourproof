@@ -11,8 +11,17 @@ export interface ProseStep {
   runs: Run[];
   /** `link`: the proposition this step reuses, which the chip opens. */
   chip: { label: string; unstated: boolean; link?: string };
-  /** For a reused proposition: its own steps, with this proof's names. */
-  substeps?: ProseStep[];
+  /** For a reused proposition: its own proof, with this proof's names. */
+  reused?: Reused;
+}
+
+/** A proposition reused by a step, written with the names of the proof that reuses it. */
+export interface Reused {
+  id: string;
+  title: string;
+  statement: string;
+  steps: ProseStep[];
+  conclusion: Run[];
 }
 
 export interface Prose {
@@ -147,8 +156,8 @@ function write(model: ProofModel, notes: Footnotes): { steps: ProseStep[]; concl
     }
   };
 
-  /** A reused proposition's own steps, with this proof's names and colours. */
-  const substeps = (step: Step): ProseStep[] | undefined => {
+  /** A reused proposition's own proof, with this proof's names and colours. */
+  const reused = (step: Step): Reused | undefined => {
     if (step.kind !== "apply") return undefined;
     const n = (id: string) => step.renaming[id] ?? id;
     const rename = (r: Run): Run => {
@@ -157,9 +166,17 @@ function write(model: ProofModel, notes: Footnotes): { steps: ProseStep[]; concl
       // Keep how the reused proof writes it ("α", "BA"), with points renamed (C → D).
       const shown = r.label ? r.label.replace(/[A-Z]/g, (p) => n(p)) : id;
       const label = id.includes("/") ? r.ref : shown;
-      return label !== id ? { ref: id, tone: tone.get(id) ?? r.tone, label } : { ref: id, tone: tone.get(id) ?? r.tone };
+      // In the reused proof's own colours (α blue, DA as its radius), as it is drawn when opened.
+      return label !== id ? { ref: id, tone: r.tone, label } : { ref: id, tone: r.tone };
     };
-    return write(step.proof, notes).steps.map((s) => ({ ...s, runs: s.runs.map(rename) }));
+    const own = write(step.proof, notes);
+    return {
+      id: step.proof.id,
+      title: step.proof.title,
+      statement: step.proof.statement,
+      steps: own.steps.map((s) => ({ ...s, runs: s.runs.map(rename) })),
+      conclusion: own.conclusion.map(rename),
+    };
   };
 
   const chip = (step: Step): ProseStep["chip"] => {
@@ -176,8 +193,8 @@ function write(model: ProofModel, notes: Footnotes): { steps: ProseStep[]; concl
 
   const steps = model.steps.map((s) => {
     const written: ProseStep = { runs: sentence(s), chip: chip(s) };
-    const subs = substeps(s);
-    return subs ? { ...written, substeps: subs } : written;
+    const r = reused(s);
+    return r ? { ...written, reused: r } : written;
   });
 
   const c = model.conclusion;

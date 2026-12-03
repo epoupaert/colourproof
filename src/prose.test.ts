@@ -80,7 +80,9 @@ describe("written proof of I.2", async () => {
   });
 
   it("unfolds the reused step into I.1's steps, with I.2's names", () => {
-    const subs = p.steps[2].substeps!;
+    const r = p.steps[2].reused!;
+    expect([r.id, r.title, plain(r.conclusion)]).toEqual(["I.1", "Equilateral triangle", "Therefore the triangle DAB is equilateral."]);
+    const subs = r.steps;
     expect(subs.map((s) => plain(s.runs))).toEqual([
       "Let AB be the given finite straight line.",
       "With centre A and distance AB, describe the circle α.",

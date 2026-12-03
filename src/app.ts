@@ -1,9 +1,9 @@
 import "./style.css";
 import { PROOFS } from "../proofs";
-import { createFigure, tones } from "./figure";
+import { createFigure, tones, type Tone, type View } from "./figure";
 import { dist, type Vec } from "./geometry";
 import { conclusionSegments, equalityGroups, evaluate, type ProofModel, type Scene } from "./model";
-import { dragHint, eyebrow, prose, type ProseStep, type Run } from "./prose";
+import { dragHint, eyebrow, prose, type ProseStep, type Reused, type Run } from "./prose";
 
 function el<T extends HTMLElement>(id: string): T {
   const node = document.getElementById(id);
@@ -42,6 +42,97 @@ function runsTo(parent: HTMLElement, runs: Run[]) {
   }
 }
 
+/** What a proof's conclusion claims: its segments, their ends, and the triangle or point it names. */
+function claimedBy(model: ProofModel): Set<string> {
+  const c = model.conclusion;
+  const ids = new Set(conclusionSegments(model));
+  for (const o of model.objects) if (o.kind === "segment" && ids.has(o.id)) o.ends.forEach((p) => ids.add(p));
+  if (c.kind === "equilateral") {
+    const tri = model.objects.find((o) => o.kind === "triangle" && c.vertices.every((v) => o.id.includes(v)));
+    if (tri) ids.add(tri.id);
+  } else ids.add(c.point);
+  return ids;
+}
+
+const refsOf = (runs: Run[]) => runs.flatMap((r) => ("ref" in r ? [r.ref] : []));
+
+/** "A", "A or B", "A, B or C" */
+const either = (names: string[]) =>
+  names.length > 1 ? `${names.slice(0, -1).join(", ")} or ${names[names.length - 1]}` : (names[0] ?? "");
+
+interface ListOps {
+  go(n: number): void;
+  hover(n: number | null): void;
+  /** A step reusing a proposition: open it over this proof. */
+  open?(n: number): void;
+}
+
+/**
+ * One proof's steps and conclusion: the proposition's own, or a reused one's.
+ * Index `steps.length` is the conclusion, the last stop.
+ */
+function stepList(steps: ProseStep[], conclusionRuns: Run[], list: HTMLOListElement, ops: ListOps) {
+  const items = steps.map((step, n) => {
+    const li = h("li", "step");
+    const button = h("button", "step-main");
+    button.type = "button";
+    const text = h("span", "step-text");
+    runsTo(text, step.runs);
+    button.append(h("span", "num", String(n + 1)), text);
+    button.addEventListener("click", () => ops.go(n));
+    button.addEventListener("focus", () => ops.hover(n));
+    button.addEventListener("blur", () => ops.hover(null));
+    li.addEventListener("pointerenter", (e) => e.pointerType === "mouse" && ops.hover(n));
+    li.addEventListener("pointerleave", () => ops.hover(null));
+
+    let chip: HTMLElement;
+    if (step.chip.link && ops.open) {
+      // A reused proposition: the chip opens it here, over this proof.
+      chip = h("button", "chip chip-link", step.chip.label);
+      (chip as HTMLButtonElement).type = "button";
+      chip.setAttribute("aria-label", `Open ${step.chip.label} here`);
+      chip.setAttribute("aria-haspopup", "true");
+      const arrow = h("span", "chip-arrow", "↗");
+      arrow.setAttribute("aria-hidden", "true");
+      chip.append(arrow);
+      chip.addEventListener("click", () => ops.open!(n));
+    } else {
+      chip = h("span", step.chip.unstated ? "chip is-unstated" : "chip", step.chip.label);
+    }
+    li.append(button, chip);
+    list.append(li);
+    return li;
+  });
+
+  const end = h("div", "proof-end");
+  const conclusion = h("button", "conclusion");
+  conclusion.type = "button";
+  runsTo(conclusion, conclusionRuns);
+  conclusion.append(" ", h("span", "qef", "Q.E.F."));
+  conclusion.addEventListener("click", () => ops.go(steps.length));
+  conclusion.addEventListener("focus", () => ops.hover(steps.length));
+  conclusion.addEventListener("blur", () => ops.hover(null));
+  end.addEventListener("pointerenter", (e) => e.pointerType === "mouse" && ops.hover(steps.length));
+  end.addEventListener("pointerleave", () => ops.hover(null));
+  end.append(conclusion);
+  list.after(end);
+
+  return {
+    end,
+    chipOf: (n: number) => items[n].querySelector<HTMLElement>(".chip-link"),
+    render(cur: number) {
+      items.forEach((li, n) => {
+        li.classList.toggle("is-active", n === cur);
+        li.classList.toggle("is-future", n > cur);
+        li.querySelector(".step-main")!.setAttribute("aria-current", n === cur ? "step" : "false");
+      });
+      end.classList.toggle("is-future", cur < steps.length - 1);
+      end.classList.toggle("is-active", cur === steps.length);
+      conclusion.setAttribute("aria-current", cur === steps.length ? "step" : "false");
+    },
+  };
+}
+
 /** What the page's fixed controls (player buttons) act on: the proposition on screen. */
 interface Mounted {
   prev(): void;
@@ -61,17 +152,7 @@ function mount(model: ProofModel): Mounted {
   /** The stop after the last step: the conclusion, with what it claims standing out. */
   const END = model.steps.length;
 
-  /** What the conclusion is about: its segments, their ends, and the triangle or point it names. */
-  const claimed = (() => {
-    const c = model.conclusion;
-    const ids = new Set(conclusionSegments(model));
-    for (const o of model.objects) if (o.kind === "segment" && ids.has(o.id)) o.ends.forEach((p) => ids.add(p));
-    if (c.kind === "equilateral") {
-      const tri = model.objects.find((o) => o.kind === "triangle" && c.vertices.every((v) => o.id.includes(v)));
-      if (tri) ids.add(tri.id);
-    } else ids.add(c.point);
-    return ids;
-  })();
+  const claimed = claimedBy(model);
 
   /** A hover value for the statement: its givens and what it asks for. */
   const STATEMENT = -1;
@@ -86,7 +167,47 @@ function mount(model: ProofModel): Mounted {
   })();
 
   /** Objects each step mentions in its sentence: what lights up when the step is in focus. */
-  const mentions = written.steps.map((s) => new Set(s.runs.flatMap((r) => ("ref" in r ? [r.ref] : []))));
+  const mentions = written.steps.map((s) => new Set(refsOf(s.runs)));
+
+  // ---- Reused propositions, opened over this one ----------------------------------
+  // A step that reuses a proposition (I.1 in I.2) can be opened: its own proof replaces this one in
+  // the text, and the figure draws its construction on this figure's points, step by step, with
+  // what this proof had built so far kept faint behind it. The positions are shared: dragging A
+  // there moves A here. Only one level for now: the reused proof's own references are not opened.
+
+  interface Layer {
+    at: number;
+    reused: Reused;
+    /** Per stop (each step, then the conclusion): what is drawn and what stands out. */
+    frames: { visible: Set<string>; lit: Set<string> }[];
+    /** This proof's objects from before the step: drawn faint, as context. */
+    context: Set<string>;
+    /** Its own colours, on this proof's names. */
+    tones: Map<string, Tone>;
+    /** The free points it is drawn on (which the reader can still drag). */
+    drag: string[];
+    givens: string[];
+  }
+  const freeIds = new Set(model.objects.filter((o) => o.kind === "point").map((o) => o.id));
+  const layers = new Map<number, Layer>();
+  model.steps.forEach((s, at) => {
+    const reused = written.steps[at].reused;
+    if (s.kind !== "apply" || !reused) return;
+    const n = (id: string) => s.renaming[id] ?? id;
+    const mapped = new Set(s.proof.objects.map((o) => n(o.id)));
+    const context = new Set(model.objects.filter((o) => o.introducedAt < at && !mapped.has(o.id)).map((o) => o.id));
+    const upTo = (k: number) =>
+      new Set([...context, ...s.proof.objects.filter((o) => o.introducedAt <= k).map((o) => n(o.id))]);
+    const frames = s.proof.steps.map((st, k) => ({
+      visible: upTo(k),
+      lit: new Set([...refsOf(reused.steps[k].runs), ...st.objects.map(n)]),
+    }));
+    frames.push({ visible: upTo(Infinity), lit: new Set([...claimedBy(s.proof)].map(n)) });
+    const drag = [...mapped].filter((id) => freeIds.has(id));
+    const own = tones(s.proof);
+    const colours = new Map([...own].map(([id, t]) => [n(id), t] as [string, Tone]));
+    layers.set(at, { at, reused, frames, context, tones: colours, drag, givens: s.proof.steps[0].objects.map(n) });
+  });
 
   // ---- Shared state ----------------------------------------------------------
   // The figure and the text never talk to each other: both are drawn from this.
@@ -98,8 +219,8 @@ function mount(model: ProofModel): Mounted {
     /** A step being hovered or focused in the text, which previews it. */
     hover: null as number | null,
     playing: false,
-    /** Steps that reuse a proposition and are shown unfolded. */
-    unfolded: new Set<number>(),
+    /** A reused proposition opened over this proof: at which step, and where the reader is in it. */
+    layer: null as { at: number; step: number; hover: number | null } | null,
     /** One object pointed at, by its name in the text or in the figure itself. */
     pointed: null as { id: string; from: "text" | "figure" } | null,
   };
@@ -114,9 +235,20 @@ function mount(model: ProofModel): Mounted {
     timer = undefined;
     state.playing = false;
   };
-  const goTo = (step: number) => {
+
+  /** What the player steps through: this proof, or the one opened over it. */
+  const track = () =>
+    state.layer
+      ? { step: state.layer.step, end: layers.get(state.layer.at)!.frames.length - 1 }
+      : { step: state.step, end: END };
+  const moveTo = (n: number) => {
+    const v = Math.min(Math.max(n, 0), track().end);
+    if (state.layer) set({ layer: { ...state.layer, step: v } });
+    else set({ step: v });
+  };
+  const goTo = (n: number) => {
     stopPlaying();
-    set({ step: Math.min(Math.max(step, 0), END) });
+    moveTo(n);
   };
   const togglePlay = () => {
     if (state.playing) {
@@ -124,17 +256,34 @@ function mount(model: ProofModel): Mounted {
       update();
       return;
     }
-    // Start over when the proof is already at its conclusion.
-    set({ playing: true, step: state.step >= END ? 0 : state.step + 1 });
+    // Start over when already at the conclusion.
+    const t = track();
+    state.playing = true;
+    moveTo(t.step >= t.end ? 0 : t.step + 1);
     timer = window.setInterval(() => {
-      if (state.step >= END) {
+      const now = track();
+      if (now.step >= now.end) {
         stopPlaying();
         update();
-      } else {
-        set({ step: state.step + 1 });
-      }
+      } else moveTo(now.step + 1);
     }, 1300);
   };
+
+  const openLayer = (at: number) => {
+    stopPlaying();
+    const L = layers.get(at)!;
+    set({ layer: { at, step: L.frames.length - 2, hover: null }, hover: null, pointed: null });
+    panels.get(at)?.focusStart();
+  };
+  const closeLayer = () => {
+    if (!state.layer) return;
+    const at = state.layer.at;
+    stopPlaying();
+    set({ layer: null, pointed: null });
+    root.chipOf(at)?.focus();
+  };
+  const onKey = (e: KeyboardEvent) => e.key === "Escape" && state.layer && closeLayer();
+  document.addEventListener("keydown", onKey);
 
   // ---- Header ----------------------------------------------------------------
 
@@ -177,120 +326,103 @@ function mount(model: ProofModel): Mounted {
 
   // ---- Written proof -----------------------------------------------------------
 
-  const proofEnd = h("div", "proof-end");
-  const renderProof = (() => {
-    const list = el("steps");
-    const chipFor = (chip: ProseStep["chip"]) => {
-      if (chip.link) {
-        // A reused proposition: the chip opens it.
-        const a = h("a", "chip chip-link", chip.label);
-        a.href = `#${chip.link}`;
-        a.setAttribute("aria-label", `Open proposition ${chip.link}`);
-        a.append(h("span", "chip-arrow", "↗"));
-        a.lastElementChild!.setAttribute("aria-hidden", "true");
-        return a;
-      }
-      return h("span", chip.unstated ? "chip is-unstated" : "chip", chip.label);
+  const aside = document.querySelector<HTMLElement>(".proof-col")!;
+  const root = stepList(written.steps, written.conclusion, el("steps"), {
+    go: goTo,
+    hover: (n) => set({ hover: n }),
+    open: openLayer,
+  });
+  for (const f of written.footnotes) root.end.append(h("p", "footnote", f));
+
+  // One panel per reused proposition, shown in place of this proof when opened.
+  const panels = new Map<number, { panel: HTMLElement; render(cur: number): void; focusStart(): void }>();
+  for (const L of layers.values()) {
+    const { reused: r, at } = L;
+    const panel = h("section", "layer");
+    panel.hidden = true;
+    panel.setAttribute("aria-label", `${r.id}, opened from step ${at + 1} of ${model.id}`);
+
+    const crumbs = h("nav", "layer-crumbs");
+    crumbs.setAttribute("aria-label", "Where you are");
+    const back = h("button", "crumb-back", `${model.id} ${model.title}`);
+    back.type = "button";
+    back.addEventListener("click", closeLayer);
+    const sep = () => {
+      const s = h("span", "crumb-sep", "›");
+      s.setAttribute("aria-hidden", "true");
+      return s;
     };
+    const here = h("span", "crumb-here", `${r.id} ${r.title}`);
+    here.setAttribute("aria-current", "location");
+    const close = h("button", "layer-close", "×");
+    close.type = "button";
+    close.setAttribute("aria-label", `Close ${r.id} and return to ${model.id}`);
+    close.addEventListener("click", closeLayer);
+    crumbs.append(back, sep(), h("span", "crumb-step", `step ${at + 1}`), sep(), here, close);
 
-    const items = written.steps.map((step, n) => {
-      const li = h("li", "step");
-      const button = h("button", "step-main");
-      button.type = "button";
-      const text = h("span", "step-text");
-      runsTo(text, step.runs);
-      button.append(h("span", "num", String(n + 1)), text);
-      button.addEventListener("click", () => goTo(n));
-      button.addEventListener("focus", () => set({ hover: n }));
-      button.addEventListener("blur", () => set({ hover: null }));
-      li.addEventListener("pointerenter", (e) => e.pointerType === "mouse" && set({ hover: n }));
-      li.addEventListener("pointerleave", () => set({ hover: null }));
-      li.append(button, chipFor(step.chip));
-
-      let toggle: HTMLButtonElement | null = null;
-      if (step.substeps) {
-        // The reused proposition's own steps, folded away until asked for.
-        const more = h("div", "step-more");
-        toggle = h("button", "disclosure");
-        toggle.type = "button";
-        const subs = h("ol", "substeps");
-        subs.id = `substeps-${model.id}-${n}`;
-        toggle.setAttribute("aria-controls", subs.id);
-        step.substeps.forEach((sub, i) => {
-          const item = h("li", "substep");
-          const subText = h("span", "substep-text");
-          runsTo(subText, sub.runs);
-          item.append(h("span", "substep-num", `${n + 1}.${i + 1}`), subText, chipFor(sub.chip));
-          subs.append(item);
-        });
-        toggle.addEventListener("click", () => {
-          const unfolded = new Set(state.unfolded);
-          if (unfolded.has(n)) unfolded.delete(n);
-          else unfolded.add(n);
-          set({ unfolded });
-        });
-        more.append(toggle, subs);
-        li.append(more);
-      }
-      list.append(li);
-      return { li, toggle, count: step.substeps?.length ?? 0, of: step.chip.link };
+    const title = h("h2", "proof-title layer-title", r.statement);
+    const note = h(
+      "p",
+      "layer-note",
+      `Drawn on ${either(L.givens)} of ${model.id}. Drag ${either(L.drag)} and both proofs follow.`,
+    );
+    const list = h("ol", "steps");
+    panel.append(crumbs, title, note, list);
+    aside.append(panel);
+    const sub = stepList(r.steps, r.conclusion, list, {
+      go: goTo,
+      hover: (n) => state.layer && set({ layer: { ...state.layer, hover: n } }),
     });
+    for (const f of written.footnotes) sub.end.append(h("p", "footnote", f));
+    const own = h("a", "layer-own", `Open ${r.id} on its own`);
+    own.href = `#${r.id}`;
+    sub.end.append(own);
+    panels.set(at, { panel, render: sub.render, focusStart: () => back.focus() });
+  }
 
-    const conclusion = h("button", "conclusion");
-    conclusion.type = "button";
-    runsTo(conclusion, written.conclusion);
-    conclusion.append(" ", h("span", "qef", "Q.E.F."));
-    conclusion.addEventListener("click", () => goTo(END));
-    conclusion.addEventListener("focus", () => set({ hover: END }));
-    conclusion.addEventListener("blur", () => set({ hover: null }));
-    proofEnd.addEventListener("pointerenter", (e) => e.pointerType === "mouse" && set({ hover: END }));
-    proofEnd.addEventListener("pointerleave", () => set({ hover: null }));
-    proofEnd.append(conclusion);
-    for (const f of written.footnotes) proofEnd.append(h("p", "footnote", f));
-    list.after(proofEnd);
-
-    return () => {
-      items.forEach(({ li, toggle, count, of }, n) => {
-        li.classList.toggle("is-active", n === state.step);
-        li.classList.toggle("is-future", n > state.step);
-        li.querySelector(".step-main")!.setAttribute("aria-current", n === state.step ? "step" : "false");
-        if (toggle) {
-          const open = state.unfolded.has(n);
-          li.classList.toggle("is-unfolded", open);
-          toggle.setAttribute("aria-expanded", String(open));
-          toggle.textContent = open ? `Hide the ${count} steps of ${of}` : `Show how — the ${count} steps of ${of}`;
-        }
-      });
-      proofEnd.classList.toggle("is-future", state.step < last);
-      proofEnd.classList.toggle("is-active", state.step === END);
-      conclusion.setAttribute("aria-current", state.step === END ? "step" : "false");
-    };
-  })();
+  const renderProof = () => {
+    root.render(state.step);
+    aside.classList.toggle("has-layer", state.layer !== null);
+    for (const [at, p] of panels) {
+      p.panel.hidden = state.layer?.at !== at;
+      if (state.layer?.at === at) p.render(state.layer.step);
+    }
+  };
 
   // ---- Player ------------------------------------------------------------------
+  // Its stops follow what is open: this proof's steps, or the reused proof's.
 
   const renderPlayer = (() => {
-    const pips = [...model.steps, null].map((_, n) => {
-      const b = h("button", n === END ? "pip pip-end" : "pip");
-      b.type = "button";
-      b.setAttribute("aria-label", n === END ? "Go to the conclusion" : `Go to step ${n + 1}`);
-      b.append(h("span", ""));
-      b.addEventListener("click", () => goTo(n));
-      el("pips").append(b);
-      return b;
-    });
+    let builtFor: number | null | undefined;
+    let pips: HTMLButtonElement[] = [];
+    const build = () => {
+      const { end } = track();
+      const of = state.layer ? ` of ${layers.get(state.layer.at)!.reused.id}` : "";
+      pips = Array.from({ length: end + 1 }, (_, n) => {
+        const b = h("button", n === end ? "pip pip-end" : "pip");
+        b.type = "button";
+        b.setAttribute("aria-label", n === end ? `Go to the conclusion${of}` : `Go to step ${n + 1}${of}`);
+        b.append(h("span", ""));
+        b.addEventListener("click", () => goTo(n));
+        return b;
+      });
+      el("pips").replaceChildren(...pips);
+      builtFor = state.layer?.at ?? null;
+    };
 
     return () => {
+      if (builtFor !== (state.layer?.at ?? null)) build();
+      const { step, end } = track();
       pips.forEach((b, n) => {
-        b.classList.toggle("is-on", n === state.step);
-        b.classList.toggle("is-done", n < state.step);
+        b.classList.toggle("is-on", n === step);
+        b.classList.toggle("is-done", n < step);
       });
       el("play").classList.toggle("is-playing", state.playing);
       el("play-label").textContent = state.playing ? "Pause" : "Play";
-      el<HTMLButtonElement>("prev").disabled = state.step === 0;
-      el<HTMLButtonElement>("next").disabled = state.step === END;
-      el("step-count").textContent =
-        state.step === END ? "Conclusion" : `Step ${state.step + 1} of ${model.steps.length}`;
+      el<HTMLButtonElement>("prev").disabled = step === 0;
+      el<HTMLButtonElement>("next").disabled = step === end;
+      const of = state.layer ? ` of ${layers.get(state.layer.at)!.reused.id}` : "";
+      el("step-count").textContent = step === end ? `Conclusion${of}` : `Step ${step + 1} of ${end}${of ? ` in ${of.slice(4)}` : ""}`;
     };
   })();
 
@@ -299,7 +431,6 @@ function mount(model: ProofModel): Mounted {
   // apart: on top of each other, there is no line left to build on. Other free points may meet
   // (A on C changes nothing in I.2).
 
-  const freeIds = new Set(model.objects.filter((o) => o.kind === "point").map((o) => o.id));
   const pairs = model.objects.flatMap((o) =>
     o.kind === "segment" && !o.overlay && o.ends.every((p) => freeIds.has(p)) ? [o] : [],
   );
@@ -319,7 +450,7 @@ function mount(model: ProofModel): Mounted {
     (id) => set({ pointed: id ? { id, from: "figure" } : null }),
   );
   onMention = (id) => set({ pointed: id ? { id, from: "text" } : null });
-  const mentionNodes = [...document.querySelectorAll<HTMLElement>("#steps .mention, .proof-end .mention, #readout .mention")];
+  const mentionNodes = () => document.querySelectorAll<HTMLElement>(".proof-col .mention, #readout .mention");
 
   function update() {
     const scene = evaluate(model, state.free);
@@ -327,24 +458,45 @@ function mount(model: ProofModel): Mounted {
     const stuck = clash(scene);
     // Hovering a later step previews it. When the figure can't be built, only what is given is drawn.
     const reach = stuck ? 0 : Math.min(Math.max(state.step, state.hover ?? -1), last);
-    const atEnd = focus === END;
-    const atStatement = focus === STATEMENT;
     const pointed = state.pointed;
-    figure.render(scene, {
-      reach,
-      // A name pointed at in the text: that object alone. At the conclusion, only what it claims
-      // stands out; on the statement, also what is given.
-      highlight:
-        pointed?.from === "text"
-          ? new Set([pointed.id])
+    const fromText = pointed?.from === "text";
+    const plusPointed = (ids: Iterable<string>) => new Set([...ids, ...(pointed ? [pointed.id] : [])]);
+
+    let view: View;
+    if (state.layer && !stuck) {
+      // A reused proposition, opened: its construction on this figure, this proof's earlier work faint.
+      const L = layers.get(state.layer.at)!;
+      const { step, hover } = state.layer;
+      const k = hover ?? step;
+      view = {
+        reach: last,
+        only: L.frames[Math.max(step, hover ?? -1)].visible,
+        faint: L.context,
+        highlight: fromText ? new Set([pointed!.id]) : plusPointed(L.frames[k].lit),
+        dim: hover !== null || k === L.frames.length - 1 || fromText,
+        helpers: true,
+        tones: L.tones,
+      };
+    } else {
+      const atEnd = focus === END;
+      const atStatement = focus === STATEMENT;
+      view = {
+        reach,
+        // A name pointed at in the text: that object alone. At the conclusion, only what it claims
+        // stands out; on the statement, also what is given.
+        highlight: fromText
+          ? new Set([pointed!.id])
           : atStatement
             ? statementObjects
             : atEnd
               ? claimed
-              : new Set([...mentions[focus], ...model.steps[focus].objects, ...(pointed ? [pointed.id] : [])]),
-      dim: state.hover !== null || atEnd || pointed?.from === "text",
-      helpers: !atEnd && !atStatement && model.steps[focus].kind === "apply" && state.unfolded.has(focus),
-    });
+              : plusPointed([...mentions[focus], ...model.steps[focus].objects]),
+        dim: state.hover !== null || atEnd || fromText,
+        // A step that reuses a proposition, in focus: its construction lines, faintly.
+        helpers: !atEnd && !atStatement && model.steps[focus].kind === "apply",
+      };
+    }
+    figure.render(scene, view);
     notice.hidden = !stuck;
     if (stuck) {
       const [a, b] = stuck.ends;
@@ -352,7 +504,7 @@ function mount(model: ProofModel): Mounted {
     }
     renderReadout(reach);
     // An object pointed at in the figure: every place the text names it.
-    for (const node of mentionNodes) node.classList.toggle("is-pointed", node.dataset.ref === pointed?.id);
+    for (const node of mentionNodes()) node.classList.toggle("is-pointed", node.dataset.ref === pointed?.id);
     renderProof();
     renderPlayer();
   }
@@ -360,17 +512,20 @@ function mount(model: ProofModel): Mounted {
   update();
 
   return {
-    prev: () => goTo(state.step - 1),
+    prev: () => goTo(track().step - 1),
+    next: () => goTo(track().step + 1),
     reset: () => set({ free: {} }),
-    showStatement: (on) => set({ hover: on ? STATEMENT : null }),
-    next: () => goTo(state.step + 1),
+    showStatement: (on) => !state.layer && set({ hover: on ? STATEMENT : null }),
     togglePlay,
     destroy() {
       stopPlaying();
       onMention = () => {};
+      document.removeEventListener("keydown", onKey);
       for (const id of ["figure", "readout", "steps", "pips"]) el(id).replaceChildren();
       el("notice").hidden = true;
-      proofEnd.remove();
+      root.end.remove();
+      for (const p of panels.values()) p.panel.remove();
+      aside.classList.remove("has-layer");
     },
   };
 }
