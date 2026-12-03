@@ -60,3 +60,65 @@ and the written proof, linked step by step. About 1,200 lines of TypeScript incl
 - **I.4 / I.5** bring **angles** and **extending lines** (Post. 2): new object kinds, new kinds of equality,
   and figures where a dragged point can make the construction fail.
 - Do the colour and label rules still hold with more circles, segments and angles?
+
+---
+
+# Learnings from Euclid I.2
+
+I.2 (*to place at a given point a straight line equal to a given straight line*) now sits next to I.1, with a
+switcher between them ([PLAN-I.2.md](PLAN-I.2.md)). `proofs/I.2.ts` is 19 lines; the code grew from about
+1,200 to 2,100 lines including tests (43 tests).
+
+## What worked
+
+- **Three free points make the figure come alive.** Dragging A across BC swings D to the other side and the
+  whole construction re-forms, while *AL* = *BC* stays true. This is the "see and touch" idea working as intended,
+  and it was invisible in I.1.
+- **Reusing a proposition as one step (`apply`).** I.1 is brought in under new names (*C* → *D*), its circles
+  become helpers, and the same data serves three purposes: the figure (helpers drawn dashed when unfolded), the
+  folded sentence ("On *AB* construct the equilateral triangle *DAB*"), and the unfolded text, which is simply
+  I.1's own generated proof with names and colours mapped. Nothing about I.1 had to change.
+- **Colour by proven equality.** "A segment that is a radius of no circle takes the colour of a segment it is
+  proven equal to" made *BC*, *BG* and *AL* share one blue, exactly Byrne's idea, and left I.1 unchanged.
+  The same equality groups now also pick what the readout shows.
+- **Stable choice of meeting points.** `.beyond(B)` on a line that starts at the circle's centre has exactly
+  one answer, so *G* and *L* never jump; a test drags A across BC in small steps to check it.
+- **The one-model, two-renderers structure held** under a much larger proof: the linking, step-through and
+  previews needed no change for I.2.
+
+## What I.2 taught us
+
+- **Segments along other lines need care.** Claims name *DL* and *DG*, which lie along *DA* + *AL* and
+  *DB* + *BG*. Drawn naively, red *DL* covered blue *AL* and the triangle's sides. Drawing claim-only segments
+  underneath, longest first, fixed it for I.2, but the figure has no real notion of "a segment that is part of
+  a line". Later propositions will need one.
+- **The figure has to fit itself.** With three free points it is easy to send *L* and the circle *δ* far out of
+  the frame. This was a minor note after I.1; it is now the most visible weakness.
+- **Labels need a real placement rule.** Points on a line now sit beside their line and line ends past their end,
+  which helped; but labels still collide with circles, with each other when points meet, and pile up at the frame.
+- **"Can't be built" is about the proof, not about the points.** The first notice fired whenever any two free
+  points met; but A on C breaks nothing in I.2. It now fires only when the two ends of a given or drawn line meet.
+  A sounder rule would come from the construction itself (which steps lose their meaning).
+- **One sentence per step, or Euclid's wording?** Euclid writes "describe the circle *γ*, meeting *DF* at *G*";
+  we kept two steps (circle, then point) so each is one call and the "Unstated" note stays visible. The mock-up
+  used Euclid's merged form. Merging could be a prose option later.
+- **Some text is still tuned to these two propositions**: "finite straight line" is taken from the statement;
+  the reused-step sentence assumes the reused proposition builds an equilateral triangle; the eyebrow always says
+  "Problem"; a triangle is named with its new points first ("*DAB*"). Each is a small rule that will need
+  generalising.
+- **Process.** A style edit that cut text between two markers removed the wrong rule and filled every step number
+  black; it was only caught in the browser. Screens should be checked after each visual change, and edits made
+  on exact rules rather than ranges.
+
+## Still not done
+
+- Not tested at phone width (the browser window could not be resized here) nor on a touch device.
+- No keyboard way to move points; linking, unfolding and playback have no automated tests.
+- Figure rescaling, label placement and "segments along lines" (above).
+
+## Questions for the next proposition
+
+- **I.3** (cut off from the greater of two lines a part equal to the less) reuses **I.2**, which reuses **I.1**.
+  How should a reuse of a reuse unfold: one level at a time, or all the way down?
+- **I.4** is the first **theorem** (Q.E.D.) and brings **angles** and superposition. It would test whether the
+  model can state and show things that are not constructions.
