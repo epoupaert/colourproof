@@ -2,7 +2,7 @@ import "./style.css";
 import { PROOFS } from "../proofs";
 import { createFigure, tones, type Tone, type View } from "./figure";
 import { dist, type Vec } from "./geometry";
-import { conclusionSegments, equalityGroups, evaluate, type ProofModel, type Scene } from "./model";
+import { conclusionSegments, evaluate, type ProofModel, type Scene } from "./model";
 import { dragHint, eyebrow, prose, type ProseStep, type Reused, type Run } from "./prose";
 
 function el<T extends HTMLElement>(id: string): T {
@@ -295,35 +295,6 @@ function mount(model: ProofModel): Mounted {
   el("proof-eyebrow").textContent = eyebrow(model);
   el("proof-title").textContent = model.statement;
 
-  // ---- Readout: the lengths of the segments the proof compares -----------------
-
-  const renderReadout = (() => {
-    const container = el("readout");
-    // The segments the conclusion is about, and every segment proven equal to them.
-    const wanted = conclusionSegments(model);
-    const group = new Set(equalityGroups(model).find((g) => g.some((id) => wanted.includes(id))) ?? wanted);
-    const segments = model.objects.filter((o) => o.kind === "segment" && group.has(o.id));
-    const tone = tones(model);
-    const items = new Map<string, { node: HTMLElement; introducedAt: number }>();
-
-    // The equality the proof reaches, written as Euclid would: no measurement.
-    const chain = h("span", "readout-chain");
-    segments.forEach((s, i) => {
-      const item = h("span", "readout-item");
-      if (i > 0) item.append(h("span", "readout-eq", "="));
-      const swatch = h("span", `swatch bg-${tone.get(s.id)}`);
-      swatch.setAttribute("aria-hidden", "true");
-      item.append(swatch, mentionOf(h("i", `readout-name mention text-${tone.get(s.id)}`, s.id), s.id));
-      items.set(s.id, { node: item, introducedAt: s.introducedAt });
-      chain.append(item);
-    });
-    container.append(chain, h("span", "readout-note", "Equal in every position you drag to."));
-
-    return (reach: number) => {
-      for (const { node, introducedAt } of items.values()) node.classList.toggle("is-future", introducedAt > reach);
-    };
-  })();
-
   // ---- Written proof -----------------------------------------------------------
 
   const aside = document.querySelector<HTMLElement>(".proof-col")!;
@@ -450,7 +421,7 @@ function mount(model: ProofModel): Mounted {
     (id) => set({ pointed: id ? { id, from: "figure" } : null }),
   );
   onMention = (id) => set({ pointed: id ? { id, from: "text" } : null });
-  const mentionNodes = () => document.querySelectorAll<HTMLElement>(".proof-col .mention, #readout .mention");
+  const mentionNodes = () => document.querySelectorAll<HTMLElement>(".proof-col .mention");
 
   function update() {
     const scene = evaluate(model, state.free);
@@ -502,7 +473,6 @@ function mount(model: ProofModel): Mounted {
       const [a, b] = stuck.ends;
       notice.textContent = `${a} sits on ${b}, so there is no line ${stuck.id} to build on. Drag them apart.`;
     }
-    renderReadout(reach);
     // An object pointed at in the figure: every place the text names it.
     for (const node of mentionNodes()) node.classList.toggle("is-pointed", node.dataset.ref === pointed?.id);
     renderProof();
@@ -521,7 +491,7 @@ function mount(model: ProofModel): Mounted {
       stopPlaying();
       onMention = () => {};
       document.removeEventListener("keydown", onKey);
-      for (const id of ["figure", "readout", "steps", "pips"]) el(id).replaceChildren();
+      for (const id of ["figure", "steps", "pips"]) el(id).replaceChildren();
       el("notice").hidden = true;
       root.end.remove();
       for (const p of panels.values()) p.panel.remove();

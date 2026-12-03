@@ -133,12 +133,6 @@ body {
   touch-action: none;
   user-select: none;
 }
-.readout {
-  min-height: 48px;
-  padding: 14px 20px;
-  border-top: 1px solid #efece6;
-  background: var(--surface-soft);
-}
 
 
 
@@ -211,23 +205,6 @@ body {
   pointer-events: none;
 }
 
-/* ---- Readout ---- */
-.readout {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 22px;
-  font-size: 14px;
-  font-weight: 500;
-  color: #3f3d38;
-}
-.readout-item { display: inline-flex; align-items: center; gap: 8px; transition: opacity 0.3s; }
-.readout-item.is-future { opacity: 0.3; }
-.swatch { width: 18px; height: 3px; border-radius: 2px; }
-.readout-name { font-family: var(--serif); font-size: 17px; }
-.readout-chain { display: inline-flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.readout-eq { margin-right: 10px; color: var(--muted); }
-.readout-note { margin-left: auto; font-size: 13px; font-weight: 400; color: var(--muted); }
 
 /* ---- Written proof ---- */
 .text-alpha { color: var(--alpha); }
