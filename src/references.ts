@@ -14,16 +14,19 @@ export const REFERENCES: Record<string, Reference> = {
   "Post. 1": {
     name: "Postulate 1",
     text: "To draw a straight line from any point to any point.",
+    gloss: "You can always draw a straight line from one point to another.",
   },
   "Post. 2": {
     name: "Postulate 2",
     text: "To produce a finite straight line continuously in a straight line.",
-    gloss: "A line can be extended as far as needed.",
+    gloss: "You can always extend a straight line as far as you need.",
   },
   "Post. 3": {
     name: "Postulate 3",
     text: "To describe a circle with any centre and distance.",
-    gloss: "The distance must start at the centre: Euclid's compass can't carry a length elsewhere.",
+    gloss:
+      "You can always draw a circle with a given centre through a given point. The distance must start at " +
+      "the centre: Euclid's compass can't carry a length elsewhere.",
   },
   "Def. 15": {
     name: "Definition 15",
