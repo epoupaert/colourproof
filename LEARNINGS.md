@@ -264,3 +264,11 @@ Two items from the plan, done in the order the user chose (about 2,950 lines, 50
 - **The dot grid doesn't zoom** (it reads as paper, not as coordinates).
 - Still untested on touch devices; no automated tests for page behaviour; one level of sheets; I.3 next to
   test reuse of "placed equal" and a chain of sheets.
+
+## Note on letter placement (requirement)
+
+Letters must never cross a line or circle, in any position the reader can drag to, not only in crowded
+figures. The gap rule (letters between the curves through their point) plus the paper outline is accepted
+for now; but dragging *C* in I.2 can still put its letter on *δ*, which passes near *C* without going
+through it. A placement that also avoids nearby curves (and other letters) is a requirement for the
+figure in general, to do before figures get busier, not an optimisation for crowded ones.
