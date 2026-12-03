@@ -227,7 +227,7 @@ a sheet over the whole work area (about 2,600 lines, 45 tests).
 
 # Learnings from reference slips and framing
 
-Two items from the plan, done in the order the user chose (about 2,800 lines, 50 tests).
+Two items from the plan, done in the order the user chose (about 2,950 lines, 50 tests).
 
 ## What changed
 
