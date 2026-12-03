@@ -378,6 +378,52 @@ export function createFigure(
       return inFrame(d < 1e-6 ? add(p, vec(0, -gap)) : add(p, scale(sub(p, from), gap / d)));
     };
 
+    // A point's letter goes in the widest gap between the lines and circles through it: each line
+    // leaves the point in one or two directions, each circle along its tangent, both ways. With nothing
+    // through it, the letter is pushed away from the figure. Ties lean away from the figure too.
+    const curves = [...parts].flatMap(([key, part]) => {
+      const sh = scene.get(part.object);
+      if (!sh || key.startsWith("tick:") || !isVisible(key, part, view)) return [];
+      return sh.kind === "segment" || sh.kind === "ray" || sh.kind === "circle" ? [sh] : [];
+    });
+    const labelSpot = (p: Vec): Vec => {
+      const near = 1.5;
+      const dirs: number[] = [];
+      for (const c of curves) {
+        if (c.kind === "circle") {
+          const d = dist(p, c.c);
+          if (d > 1e-6 && Math.abs(d - c.r) < near) {
+            const a = Math.atan2(p.y - c.c.y, p.x - c.c.x);
+            dirs.push(a + Math.PI / 2, a - Math.PI / 2);
+          }
+          continue;
+        }
+        const a = c.a;
+        const b = c.kind === "ray" ? c.end : c.b;
+        const ab = sub(b, a);
+        const len = Math.hypot(ab.x, ab.y);
+        if (len < 1e-6) continue;
+        const t = ((p.x - a.x) * ab.x + (p.y - a.y) * ab.y) / (len * len);
+        if (t < -0.01 || t > 1.01 || dist(p, add(a, scale(ab, t))) > near) continue;
+        const angle = Math.atan2(ab.y, ab.x);
+        if (t * len > near) dirs.push(angle + Math.PI); // the line goes on towards a
+        if ((1 - t) * len > near) dirs.push(angle); // and towards b
+      }
+      if (!dirs.length) return awayFrom(centroid, p, 26);
+      const TAU = 2 * Math.PI;
+      const sorted = dirs.map((d) => ((d % TAU) + TAU) % TAU).sort((x, y) => x - y);
+      const away = Math.atan2(p.y - centroid.y, p.x - centroid.x);
+      let best = { score: -1, mid: 0 };
+      sorted.forEach((d, i) => {
+        const next = i + 1 < sorted.length ? sorted[i + 1] : sorted[0] + TAU;
+        const gap = next - d;
+        const mid = d + gap / 2;
+        const score = gap * (1 + 0.25 * Math.cos(mid - away));
+        if (score > best.score) best = { score, mid };
+      });
+      return inFrame(add(p, vec(Math.cos(best.mid) * 22, Math.sin(best.mid) * 22)));
+    };
+
     // A line's direction, for labels of points on it.
     const along = (lineId: string | undefined): Vec | null => {
       const l = lineId ? scene.get(lineId) : null;
@@ -452,13 +498,7 @@ export function createFigure(
             break;
           }
           for (const node of [part.shape, part.halo, part.handle, part.hit]) if (node) place(node, { cx: s.p.x, cy: s.p.y });
-          let at = awayFrom(centroid, s.p, 26);
-          if (u) {
-            // A point on a line: beside the line, on the side away from the figure.
-            let n = vec(-u.y, u.x);
-            if ((s.p.x - centroid.x) * n.x + (s.p.y - centroid.y) * n.y < 0) n = scale(n, -1);
-            at = inFrame(add(s.p, scale(n, 24)));
-          }
+          const at = labelSpot(s.p);
           if (part.label) place(part.label, { x: at.x, y: at.y });
           break;
         }
