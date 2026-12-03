@@ -40,21 +40,21 @@
         </div>
         <div class="player">
           <div class="player-buttons">
-            <button type="button" id="prev" class="ctl" aria-label="Previous step">
+            <button type="button" id="prev" data-role="prev" class="ctl" aria-label="Previous step">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6" /></svg>
             </button>
-            <button type="button" id="play" class="ctl primary">
+            <button type="button" id="play" data-role="play" class="ctl primary">
               <svg class="icon-play" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 5.5v13a1 1 0 0 0 1.5.86l11-6.5a1 1 0 0 0 0-1.72l-11-6.5A1 1 0 0 0 7 5.5z" /></svg>
               <svg class="icon-pause" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1" /><rect x="14" y="5" width="4" height="14" rx="1" /></svg>
-              <span id="play-label">Play</span>
+              <span id="play-label" data-role="play-label">Play</span>
             </button>
-            <button type="button" id="next" class="ctl" aria-label="Next step">
+            <button type="button" id="next" data-role="next" class="ctl" aria-label="Next step">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18l6-6-6-6" /></svg>
             </button>
           </div>
-          <div id="pips" class="pips"></div>
-          <span id="step-count" class="step-count" aria-live="polite"></span>
-          <button type="button" id="reset" class="ctl">
+          <div id="pips" data-role="pips" class="pips"></div>
+          <span id="step-count" data-role="step-count" class="step-count" aria-live="polite"></span>
+          <button type="button" id="reset" data-role="reset" class="ctl">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7" /><path d="M3 4v5h5" /></svg>
             Reset figure
           </button>

@@ -492,13 +492,7 @@ body {
 .mention.is-pointed { background: rgb(233 179 42 / 32%); box-shadow: 0 0 0 2px rgb(233 179 42 / 32%); }
 @media (hover: hover) { .mention:hover { background: rgb(27 27 31 / 7%); box-shadow: 0 0 0 2px rgb(27 27 31 / 7%); } }
 
-/* ---- A reused proposition, opened over the proof ---- */
-.has-layer > .eyebrow,
-.has-layer > .proof-title,
-.has-layer > .steps,
-.has-layer > .proof-end { display: none; }
-.layer { display: flex; flex-direction: column; gap: 14px; }
-.layer[hidden] { display: none; }
+/* ---- A reused proposition, opened on a sheet over the page ---- */
 .layer-crumbs {
   display: flex;
   align-items: center;
@@ -521,8 +515,6 @@ body {
   cursor: pointer;
 }
 .crumb-back:hover { background: #eceae4; }
-.crumb-sep { color: #b3aea4; }
-.crumb-here { color: var(--ink); }
 .layer-close {
   margin-left: auto;
   width: 36px;
@@ -535,7 +527,6 @@ body {
   cursor: pointer;
 }
 .layer-close:hover { background: var(--ink); color: #fff; }
-.layer-note { margin: -4px 0 0; font-size: 14px; line-height: 1.45; color: var(--muted); }
 .layer-own { font-size: 13px; color: var(--ink); text-underline-offset: 3px; }
 .is-opened .fig-helper { stroke-dasharray: none; stroke-width: 2.4; opacity: 1; }
 .is-opened .fig-helper.stroke-alpha { stroke: var(--alpha); }
@@ -543,3 +534,49 @@ body {
 .is-opened .fig-helper.is-dim { opacity: 0.22; }
 .is-opened .fig-helper.is-hidden { opacity: 0; }
 .is-opened .fig-helper.is-lit { stroke-width: 3.4; }
+
+/* The sheet: tracing paper laid on the page. What is underneath shows through, softened. */
+.layout { position: relative; }
+.has-sheet .figure-col { position: static; } /* the page underneath stays put */
+.sheet {
+  position: absolute;
+  inset: 12px 14px auto;
+  z-index: 5;
+  border-radius: 6px;
+  background: rgb(251 250 246 / 76%);
+  -webkit-backdrop-filter: blur(4px) saturate(0.6);
+  backdrop-filter: blur(4px) saturate(0.6);
+  border: 1px solid rgb(27 27 31 / 10%);
+  /* Lit from above-left: the sheet's edge casts a long, soft shadow to the right and below. */
+  box-shadow: 10px 14px 40px -18px rgb(27 27 31 / 30%), 1px 1px 0 rgb(27 27 31 / 4%);
+}
+.sheet[hidden] { display: none; }
+.sheet-figure { position: absolute; display: flex; flex-direction: column; gap: 14px; }
+.sheet-proof { position: absolute; display: flex; flex-direction: column; gap: 12px; }
+/* On the sheet, the figure has no card and no grid: it is drawn on the paper itself. */
+.figure-card.is-sheet { background: transparent; border-color: transparent; box-shadow: none; }
+.is-sheet .figure { background-image: none; }
+.sheet .player .ctl:not(.primary) { background: rgb(255 255 255 / 70%); }
+
+/* Where it can't be seen through (no blur, narrow screen): an opaque page that covers everything. */
+.sheet.is-opaque {
+  inset: 0 0 auto;
+  border-radius: 0;
+  border: 0;
+  background: var(--ground);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+}
+.is-opaque .figure-card.is-sheet { background: var(--surface); border-color: var(--line); box-shadow: var(--shadow-card); }
+.is-opaque .is-sheet .figure { background-image: radial-gradient(circle, #d9d5cc 1px, transparent 1.2px); }
+
+@keyframes sheet-in { from { transform: translateX(56px); opacity: 0; } }
+@keyframes sheet-out { to { transform: translateX(56px); opacity: 0; } }
+@keyframes sheet-fade { from { opacity: 0; } }
+.sheet.is-entering { animation: sheet-in 0.28s cubic-bezier(0.2, 0.7, 0.2, 1); }
+.sheet.is-leaving { animation: sheet-out 0.2s ease-in forwards; }
+@media (prefers-reduced-motion: reduce) {
+  .sheet.is-entering { animation: sheet-fade 0.15s; }
+}
+.layer-crumbs .crumb-back { margin-left: -10px; }
