@@ -95,6 +95,8 @@ export function prose(model: ProofModel): Prose {
         const statement = j.kind === "by" ? STATEMENTS[j.ref] : undefined;
         return statement ? [t(`${statement}, so `), ...eq, t(".")] : [t("Therefore "), ...eq, t(".")];
       }
+      case "apply":
+        throw new Error("No sentence yet for reusing a proposition"); // I.2, milestone 4
     }
   };
 
@@ -111,6 +113,7 @@ export function prose(model: ProofModel): Prose {
   };
 
   const steps = model.steps.map((s) => ({ runs: sentence(s), chip: chip(s.justification) }));
+  if (model.conclusion.kind !== "equilateral") throw new Error("No sentence yet for this conclusion"); // I.2, milestone 4
   const [a, b, c] = model.conclusion.vertices;
   const conclusion = [t("Therefore the triangle "), ref(a + b + c), t(" is equilateral.")];
 

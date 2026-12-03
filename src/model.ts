@@ -1,6 +1,6 @@
 // The proof as plain data, and the evaluation of its figure from the free points.
 
-import { circleCircle, dist, isLeftOf, type Vec } from "./geometry";
+import { add, circleCircle, circleLine, dist, isLeftOf, scale, sub, type Vec } from "./geometry";
 
 // ---- Objects ---------------------------------------------------------------
 
@@ -8,6 +8,8 @@ interface Base {
   id: string;
   /** Index of the step that introduces the object in the figure. */
   introducedAt: number;
+  /** Only serves inside a reused proposition (e.g. I.1's circles inside I.2): drawn faintly, on demand. */
+  helper?: boolean;
 }
 
 export interface FreePoint extends Base {
@@ -23,6 +25,26 @@ export interface IntersectionPoint extends Base {
 export interface Segment extends Base {
   kind: "segment";
   ends: [string, string];
+  /** Named by a claim but never drawn by a construction (e.g. BG in I.2): drawn over the figure. */
+  overlay?: boolean;
+}
+/** A straight line produced beyond a point (Post. 2): from → through, and on past it. */
+export interface Extension extends Base {
+  kind: "extension";
+  from: string;
+  through: string;
+}
+/** The named end of a produced line (E in "produce DA to E"); placed past the last point on the line. */
+export interface LineEnd extends Base {
+  kind: "end";
+  line: string;
+}
+/** Where a circle meets a line, on the far side of a given point of the line. */
+export interface CircleLinePoint extends Base {
+  kind: "circleLine";
+  circle: string;
+  line: string;
+  beyond: string;
 }
 export interface Circle extends Base {
   kind: "circle";
@@ -34,7 +56,19 @@ export interface Triangle extends Base {
   vertices: [string, string, string];
 }
 
-export type GeoObject = FreePoint | IntersectionPoint | Segment | Circle | Triangle;
+export type GeoObject =
+  | FreePoint
+  | IntersectionPoint
+  | CircleLinePoint
+  | Segment
+  | Extension
+  | LineEnd
+  | Circle
+  | Triangle;
+
+/** Objects that are points in the figure. */
+export const isPoint = (o: GeoObject): boolean =>
+  o.kind === "point" || o.kind === "intersection" || o.kind === "circleLine" || o.kind === "end";
 
 // ---- Steps -----------------------------------------------------------------
 
@@ -55,11 +89,30 @@ export interface Equilateral {
   vertices: [string, string, string];
 }
 
+/** "At the point A the straight line AL is placed equal to BC." */
+export interface PlacedEqual {
+  kind: "placedEqual";
+  point: string;
+  segment: string;
+  equalTo: string;
+}
+
+export type Conclusion = Equilateral | PlacedEqual;
+
 export type Step =
   | { kind: "given"; objects: string[]; justification: Justification }
   | { kind: "construct"; objects: string[]; justification: Justification }
   | { kind: "let"; objects: string[]; justification: Justification }
-  | { kind: "claim"; claim: Equality; because?: string; objects: string[]; justification: Justification };
+  | { kind: "claim"; claim: Equality; because?: string; objects: string[]; justification: Justification }
+  | {
+      kind: "apply";
+      /** The proposition reused as this one step. */
+      proof: ProofModel;
+      /** Its object ids → ids in this proof. */
+      renaming: Record<string, string>;
+      objects: string[];
+      justification: Justification;
+    };
 
 export interface ProofModel {
   /** "I.1": book and proposition number. */
@@ -70,7 +123,7 @@ export interface ProofModel {
   /** In creation order, which is also a valid evaluation order. */
   objects: GeoObject[];
   steps: Step[];
-  conclusion: Equilateral;
+  conclusion: Conclusion;
 }
 
 // ---- Evaluation --------------------------------------------------------------
@@ -79,7 +132,12 @@ export type Shape =
   | { kind: "point"; p: Vec }
   | { kind: "segment"; a: Vec; b: Vec }
   | { kind: "circle"; c: Vec; r: number }
-  | { kind: "triangle"; pts: [Vec, Vec, Vec] };
+  | { kind: "triangle"; pts: [Vec, Vec, Vec] }
+  /** A produced line: from a through b, drawn up to end. */
+  | { kind: "ray"; a: Vec; b: Vec; end: Vec };
+
+/** How far a produced line runs past the last point on it. */
+export const LINE_OVERSHOOT = 36;
 
 /** Shapes by object id; null when an object cannot be built in this configuration. */
 export type Scene = Map<string, Shape | null>;
@@ -130,7 +188,46 @@ export function evaluate(model: ProofModel, free: Record<string, Vec> = {}): Sce
         scene.set(o.id, a && b && c ? { kind: "triangle", pts: [a, b, c] } : null);
         break;
       }
+      case "extension": {
+        const a = pt(o.from);
+        const b = pt(o.through);
+        // The end is set below, once the points lying on the line are known.
+        scene.set(o.id, a && b && dist(a, b) > 1e-9 ? { kind: "ray", a, b, end: b } : null);
+        break;
+      }
+      case "circleLine": {
+        const c = scene.get(o.circle);
+        const line = scene.get(o.line);
+        const beyond = pt(o.beyond);
+        if (c?.kind !== "circle" || !line || (line.kind !== "ray" && line.kind !== "segment") || !beyond) {
+          scene.set(o.id, null);
+          break;
+        }
+        const u = scale(sub(line.b, line.a), 1 / dist(line.a, line.b));
+        const tBeyond = (beyond.x - line.a.x) * u.x + (beyond.y - line.a.y) * u.y;
+        const t = circleLine(c.c, c.r, line.a, u).find((t) => t > tBeyond + 1e-9);
+        scene.set(o.id, t === undefined ? null : { kind: "point", p: add(line.a, scale(u, t)) });
+        break;
+      }
+      case "end":
+        break; // below
     }
+  }
+
+  // Produced lines run a little past the last point that lies on them; their end point sits there.
+  for (const o of model.objects) {
+    if (o.kind !== "extension") continue;
+    const ray = scene.get(o.id);
+    if (ray?.kind !== "ray") continue;
+    const u = scale(sub(ray.b, ray.a), 1 / dist(ray.a, ray.b));
+    const onLine = [o.through, ...model.objects.filter((p) => p.kind === "circleLine" && p.line === o.id).map((p) => p.id)];
+    const tMax = Math.max(...onLine.map(pt).map((p) => (p ? (p.x - ray.a.x) * u.x + (p.y - ray.a.y) * u.y : 0)));
+    ray.end = add(ray.a, scale(u, tMax + LINE_OVERSHOOT));
+  }
+  for (const o of model.objects) {
+    if (o.kind !== "end") continue;
+    const ray = scene.get(o.line);
+    scene.set(o.id, ray?.kind === "ray" ? { kind: "point", p: ray.end } : null);
   }
   return scene;
 }

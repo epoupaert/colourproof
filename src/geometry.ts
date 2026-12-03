@@ -44,3 +44,18 @@ export function circleCircle(c1: Vec, r1: number, c2: Vec, r2: number): Vec[] {
   const n = vec(-u.y, u.x);
   return [add(mid, scale(n, h)), add(mid, scale(n, -h))];
 }
+
+/**
+ * Where the line through o with unit direction u meets a circle (centre c, radius r).
+ * Returns the parameters t (points o + t·u), in increasing order.
+ */
+export function circleLine(c: Vec, r: number, o: Vec, u: Vec): number[] {
+  // |o + t·u − c|² = r²  →  t² + 2t·(u·w) + |w|² − r² = 0, with w = o − c.
+  const w = sub(o, c);
+  const b = u.x * w.x + u.y * w.y;
+  const disc = b * b - (w.x * w.x + w.y * w.y - r * r);
+  if (disc < -EPS) return [];
+  if (disc <= EPS) return [-b];
+  const s = Math.sqrt(disc);
+  return [-b - s, -b + s];
+}
