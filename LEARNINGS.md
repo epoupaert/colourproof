@@ -222,3 +222,45 @@ a sheet over the whole work area (about 2,600 lines, 45 tests).
 - **The strength of the see-through** (tint and blur) is a judgement call; one setting each.
 - **One level only**; references inside the sheet are not opened yet (postulate cards, and I.3 for a chain).
 - **No automated tests for page behaviour**, which now includes the sheet, its history entry and focus.
+
+---
+
+# Learnings from reference slips and framing
+
+Two items from the plan, done in the order the user chose (about 2,800 lines, 50 tests).
+
+## What changed
+
+- **Reference slips.** The chips Post. 1–3, Def. 15, C.N. 1, C.N. 3 and Unstated open a slip under the step:
+  Euclid's words (Heath's translation), then a plain gloss. The step becomes current and the figure shows
+  what it speaks of; for C.N. 1 that includes "the same thing" (*AB* in I.1, *BG* in I.2). The same works
+  on a sheet; Escape puts away the slip before the sheet. A test checks that every cited reason has an entry.
+- **Postulates say what they grant.** The gloss now gives the practical meaning: "You can always draw a
+  straight line from one point to another", and so on for Postulates 2 and 3.
+- **Framing after a drag, never during one.** The view stays put while a point moves; 0.7 s after the drag
+  it moves once (0.42 s) if the construction no longer fits, back to the author's framing whenever possible,
+  never zoomed in past it, and not at all after small drags. Page and sheet share the camera. Reset restores
+  the points and the framing.
+
+## What this taught us
+
+- **A postulate quoted alone reads like nothing.** "To draw a straight line from any point to any point"
+  only makes sense under Euclid's heading ("let it be postulated…"). What the reader needs is what it grants
+  in practice: you can always do this. Euclid's words stay, but the gloss carries the meaning.
+- **The user's rule for framing was the decisive one.** Zooming while dragging (what I had loosely in mind)
+  moves the point away from the finger and mixes what the geometry did with what the camera did. Keeping
+  the frame still during the gesture and moving it once afterwards keeps cause and effect readable. The
+  details around it (delay, hysteresis, only when needed, only what is drawn) are refinements.
+- **Draw through a camera, don't zoom the drawing.** Scaling the SVG would have shrunk strokes, points and
+  labels; transforming positions before drawing keeps every size constant and kept the change local to the
+  figure. The framing rule is a pure function, so it could be tested without a browser.
+- **Highlighting can say more than the sentence.** For C.N. 1 the sentence never names *AB*, yet the
+  argument is about it; showing it explains the step better than words.
+
+## Still rough
+
+- **Opening a sheet doesn't reframe**, so I.1's circles can overflow when the page is zoomed out, until a
+  drag on the sheet.
+- **The dot grid doesn't zoom** (it reads as paper, not as coordinates).
+- Still untested on touch devices; no automated tests for page behaviour; one level of sheets; I.3 next to
+  test reuse of "placed equal" and a chain of sheets.
