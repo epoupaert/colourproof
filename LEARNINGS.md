@@ -122,3 +122,62 @@ switcher between them ([PLAN-I.2.md](PLAN-I.2.md)). `proofs/I.2.ts` is 19 lines;
   How should a reuse of a reuse unfold: one level at a time, or all the way down?
 - **I.4** is the first **theorem** (Q.E.D.) and brings **angles** and superposition. It would test whether the
   model can state and show things that are not constructions.
+
+---
+
+# Learnings from the UX round after I.2
+
+After I.2, a review of the page (with the frontend-design skill) and a few rounds of feedback led to six
+changes, each committed on its own. About 2,450 lines including tests (45 tests).
+
+## What changed, and why
+
+- **The conclusion is the last stop.** After the last step, the player has one more stop where only what the
+  conclusion claims stands out (*AL* and *BC* at *A* in I.2; the triangle and its sides in I.1). The claim is
+  shown, not measured.
+- **No numbers.** The readout of lengths (1.53…) was removed, then the equality strip that replaced it
+  (*BC* = *BG* = *AL*). Euclid never measures; the tick marks, the shared colours and the conclusion stop
+  carry the equality. The strip was felt as noise.
+- **Hovering the statement** shows the givens and, once drawn, what is sought. The statement is the claim in
+  general words; the figure shows which letters it becomes.
+- **Pointing at one object, both ways.** A name in the text lights that object alone; an object in the figure
+  marks every place the text names it. Wide invisible hit areas make thin lines easy to point at; where lines
+  lie along each other, the shortest wins (*AL* over the produced line *DE*).
+- **A reused proposition opens over the proof** instead of unfolding in the text. The I.1 chip opens I.1 in
+  place of I.2's text (breadcrumb, close, Escape), and the figure draws I.1's construction on I.2's points,
+  step by step, in I.1's own colours, with I.2's earlier work faint behind. Positions are shared: drag *A*
+  in I.1, close, and I.2 has followed. The source never disappears and nothing has to be restored.
+- **Reuse is written like any other step:**
+  `.construct(triangle("D", "A", "B").equilateral().on("AB"), by(I1))` replaced
+  `.apply(I1, { A: "A", B: "B", C: "D" })`. `by()` takes a proposition; the renaming is derived by matching
+  the request against what the proposition is given and concludes.
+
+## What this taught us
+
+- **The claim, not the measurement.** Numbers looked like evidence but are beside Euclid's point; highlighting
+  what is claimed, at the right moment, says more. Motion (animating one line onto the other) was considered
+  and judged unnecessary: highlighting is enough.
+- **Unfolding text was the wrong tool for reuse.** Euclid only cites. Reading I.1's argument inside I.2 is
+  noise; seeing I.1's construction drawn on I.2's own points is the useful part. Opening as a layer keeps both,
+  and scales to a chain (I.3 › I.2 › I.1) where nested text would not.
+- **The API should read like the proof.** Every line is *do this, by that*; a step that broke the pattern
+  (`apply`) also hid *what* it built and leaked the reused proof's internal letters. Writing the object and
+  deriving the renaming made the line read like Euclid and gave better errors. The reason (`by`) carrying the
+  proposition itself is also what lets the chip open it.
+- **Conclusions are the reuse contract.** Matching a request against a proposition only needs its givens and
+  its conclusion kind. Each new conclusion kind (placed equal, for I.3) is what makes a proposition reusable.
+- **Small, separately committed changes, each checked in the browser,** made feedback easy to act on; the one
+  thing that needed a second pass (hover picking *DE* over *AL*) was found by trying it, not by reading code.
+
+## Still rough
+
+- **One level of opening only.** References inside an opened proposition (Post. 3, Def. 15) are not
+  clickable; postulate and definition cards are next, and a deeper chain needs I.3.
+- **Only an equilateral triangle can be reused** (`by(I1)`); "placed equal" (`by(I2)`) comes with I.3. The
+  sentence for a reused step is still a special case that assumes an equilateral triangle.
+- **Opening a layer scrolls the page** a little (focus moves to the breadcrumb).
+- **Names in the text can't be reached by keyboard**, and touch (tap to show for a moment) is untested on a
+  device.
+- **No automated tests for page behaviour** (stops, hover, layers, switching): only the browser checks.
+- Still open from before: the figure fitting itself, label placement, segments along lines, and a quieter
+  interface (fewer labels and card styling).
