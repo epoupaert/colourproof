@@ -181,3 +181,44 @@ changes, each committed on its own. About 2,450 lines including tests (45 tests)
 - **No automated tests for page behaviour** (stops, hover, layers, switching): only the browser checks.
 - Still open from before: the figure fitting itself, label placement, segments along lines, and a quieter
   interface (fewer labels and card styling).
+
+---
+
+# Learnings from the sheet
+
+Opening a reused proposition first swapped the text column. In use it did not feel like one page laid on
+another: the page underneath vanished, and almost all of I.2 was hidden rather than seen through. It is now
+a sheet over the whole work area (about 2,600 lines, 45 tests).
+
+## What changed
+
+- **A sheet, like tracing paper.** I.2 stays fully drawn underneath, seen softly through a paper tint and a
+  slight blur; the sheet has an edge and a directional shadow. On it, I.1's construction is drawn exactly
+  over I.2's points (measured: within a fraction of a pixel), in I.1's colours, with its own player and text.
+  Dragging on the sheet moves I.2 underneath.
+- **Fallback:** no blur, or one column (under 900 px): the sheet is opaque and covers everything, with
+  "Back to I.2, step 3". In both cases Escape, × and the browser's back button close it; focus returns to
+  the chip, and the page underneath is inert while covered.
+- **The statement hover on the sheet** works as on I.1's own page, with I.2's names.
+
+## What this taught us
+
+- **"Feels like a page over a page" is a visual problem, not a wording one.** More labels and breadcrumbs
+  were the wrong answer; the right one was physical: something underneath, seen through something on top.
+- **Describe only what is built.** I described a "seen through" effect that the page did not have; the
+  user's eye caught it at once. Claims about how a page looks need a screenshot behind them.
+- **Paper and geometry have to agree.** The page underneath can't be shrunk or offset for depth, because
+  the sheet's drawing must sit on its points. Depth comes from the paper (blur, tint, edge), and each deeper
+  sheet would add its own blur.
+- **Two drawings are simpler than one that fades.** One figure for the page, one for the sheet, aligned by
+  layout offsets (not screen positions, which the slide-in animation shifts), replaced special cases in a
+  single figure.
+- **A reused proposition must behave like itself.** Anything that works on I.1's own page (statement hover,
+  stops, pointing at names) has to work on the sheet; the first version missed the statement hover.
+
+## Still rough
+
+- **Not tested on a real narrow screen or touch device**; the opaque fallback was checked by forcing it.
+- **The strength of the see-through** (tint and blur) is a judgement call; one setting each.
+- **One level only**; references inside the sheet are not opened yet (postulate cards, and I.3 for a chain).
+- **No automated tests for page behaviour**, which now includes the sheet, its history entry and focus.
