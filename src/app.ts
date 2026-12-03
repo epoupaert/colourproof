@@ -36,6 +36,8 @@ interface Mounted {
   next(): void;
   /** Put the free points back where the proof places them. */
   reset(): void;
+  /** The statement is hovered or focused: show what it speaks of. */
+  showStatement(on: boolean): void;
   togglePlay(): void;
   destroy(): void;
 }
@@ -56,6 +58,18 @@ function mount(model: ProofModel): Mounted {
       const tri = model.objects.find((o) => o.kind === "triangle" && c.vertices.every((v) => o.id.includes(v)));
       if (tri) ids.add(tri.id);
     } else ids.add(c.point);
+    return ids;
+  })();
+
+  /** A hover value for the statement: its givens and what it asks for. */
+  const STATEMENT = -1;
+  const statementObjects = (() => {
+    const ids = new Set(claimed);
+    for (const id of model.steps[0].objects) {
+      ids.add(id);
+      const o = model.objects.find((x) => x.id === id);
+      if (o?.kind === "segment") o.ends.forEach((p) => ids.add(p));
+    }
     return ids;
   })();
 
@@ -293,12 +307,17 @@ function mount(model: ProofModel): Mounted {
     // Hovering a later step previews it. When the figure can't be built, only what is given is drawn.
     const reach = stuck ? 0 : Math.min(Math.max(state.step, state.hover ?? -1), last);
     const atEnd = focus === END;
+    const atStatement = focus === STATEMENT;
     figure.render(scene, {
       reach,
-      // At the conclusion, only what it claims stands out.
-      highlight: atEnd ? claimed : new Set([...mentions[focus], ...model.steps[focus].objects]),
+      // At the conclusion, only what it claims stands out; on the statement, also what is given.
+      highlight: atStatement
+        ? statementObjects
+        : atEnd
+          ? claimed
+          : new Set([...mentions[focus], ...model.steps[focus].objects]),
       dim: state.hover !== null || atEnd,
-      helpers: !atEnd && model.steps[focus].kind === "apply" && state.unfolded.has(focus),
+      helpers: !atEnd && !atStatement && model.steps[focus].kind === "apply" && state.unfolded.has(focus),
     });
     notice.hidden = !stuck;
     if (stuck) {
@@ -315,6 +334,7 @@ function mount(model: ProofModel): Mounted {
   return {
     prev: () => goTo(state.step - 1),
     reset: () => set({ free: {} }),
+    showStatement: (on) => set({ hover: on ? STATEMENT : null }),
     next: () => goTo(state.step + 1),
     togglePlay,
     destroy() {
@@ -358,5 +378,12 @@ el("prev").addEventListener("click", () => current?.prev());
 el("next").addEventListener("click", () => current?.next());
 el("play").addEventListener("click", () => current?.togglePlay());
 el("reset").addEventListener("click", () => current?.reset());
+// The statement speaks of the givens and of what is sought: hovering or focusing it shows them.
+const statement = el("proof-title");
+statement.tabIndex = 0;
+statement.addEventListener("pointerenter", (e) => e.pointerType === "mouse" && current?.showStatement(true));
+statement.addEventListener("pointerleave", () => current?.showStatement(false));
+statement.addEventListener("focus", () => current?.showStatement(true));
+statement.addEventListener("blur", () => current?.showStatement(false));
 window.addEventListener("hashchange", show);
 show();

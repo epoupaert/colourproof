@@ -532,3 +532,8 @@ body {
 .is-unfolded .substeps { display: flex; }
 .substep { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; gap: 8px; align-items: baseline; }
 .substep-num { font: 500 11.5px/1 var(--sans); color: var(--muted); }
+
+/* ---- The statement: hover or focus shows what it speaks of ---- */
+#proof-title { cursor: default; border-radius: 8px; transition: color 0.15s; }
+#proof-title:hover { color: #000; }
+#proof-title:focus-visible { outline: 2px solid var(--ink); outline-offset: 4px; }
