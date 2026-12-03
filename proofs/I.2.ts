@@ -1,4 +1,4 @@
-import { by, circle, eq, extend, placedEqual, point, proof, segment, unstated } from "../src/api";
+import { by, circle, eq, extend, placedEqual, point, proof, segment, triangle, unstated } from "../src/api";
 import I1 from "./I.1";
 
 export default proof("I.2", "To place at a given point a straight line equal to a given straight line.", {
@@ -6,7 +6,7 @@ export default proof("I.2", "To place at a given point a straight line equal to 
 })
   .given([point("A"), segment("B", "C")], { A: [310, 370], B: [400, 370], C: [530, 290] })
   .construct(segment("A", "B"),                                   by("Post. 1"))
-  .apply(I1, { A: "A", B: "B", C: "D" })
+  .construct(triangle("D", "A", "B").equilateral().on("AB"),     by(I1))
   .construct([extend("D", "A").to("E"), extend("D", "B").to("F")], by("Post. 2"))
   .construct(circle("B").through("C").as("γ"),                  by("Post. 3"))
   .let(point("G").on("γ").on("DF").beyond("B"),                   unstated("continuity"))

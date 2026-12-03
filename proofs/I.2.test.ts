@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { by, circle, extend, point, proof, segment } from "../src/api";
+import { by, circle, extend, point, proof, segment, triangle } from "../src/api";
 import { dist, isLeftOf, vec, type Vec } from "../src/geometry";
 import { evaluate, LINE_OVERSHOOT, type Scene } from "../src/model";
 import I1 from "./I.1";
@@ -146,14 +146,29 @@ describe("builder errors for the new steps", () => {
   const start = () =>
     proof("t", "test", { title: "test" }).given([point("A"), segment("B", "C")], { A: [0, 0], B: [1, 0], C: [2, 0] });
 
-  it("asks for every point of a reused proposition to be named", () => {
-    expect(() => start().construct(segment("A", "B"), by("x")).apply(I1, { A: "A", B: "B" })).toThrow(
-      /say what C is called here/,
+  const joined = () => start().construct(segment("A", "B"), by("x"));
+
+  it("matches what is asked for against what the proposition constructs", () => {
+    expect(() => joined().construct(triangle("D", "A", "B").on("AB") as never, by(I1))).toThrow(
+      /I\.1 constructs an equilateral triangle on a given straight line; ask for one/,
     );
+    expect(() => joined().construct(circle("A").through("B") as never, by(I1))).toThrow(/ask for one/);
   });
 
-  it("needs the reused proposition's given points to exist", () => {
-    expect(() => start().apply(I1, { A: "A", B: "Z", C: "D" })).toThrow(/Unknown point Z/);
+  it("needs to know what the triangle is constructed on, and that it exists", () => {
+    expect(() => joined().construct(triangle("D", "A", "B").equilateral(), by(I1))).toThrow(/constructed on/);
+    expect(() => joined().construct(triangle("D", "A", "Z").equilateral().on("AZ"), by(I1))).toThrow(/AZ/);
+  });
+
+  it("needs one new point, with the other two the ends of the line", () => {
+    expect(() => joined().construct(triangle("D", "E", "B").equilateral().on("AB"), by(I1))).toThrow(/one new point/);
+    expect(() => joined().construct(triangle("C", "A", "B").equilateral().on("AB"), by(I1))).toThrow(/C is already/);
+  });
+
+  it("asks which proposition constructs a triangle", () => {
+    expect(() => joined().construct(triangle("D", "A", "B").equilateral().on("AB") as never, by("I.1"))).toThrow(
+      /say which proposition/,
+    );
   });
 
   it("asks which meeting point of a circle and a line to take", () => {
