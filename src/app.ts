@@ -34,6 +34,8 @@ function runsTo(parent: HTMLElement, runs: Run[]) {
 interface Mounted {
   prev(): void;
   next(): void;
+  /** Put the free points back where the proof places them. */
+  reset(): void;
   togglePlay(): void;
   destroy(): void;
 }
@@ -243,20 +245,20 @@ function mount(model: ProofModel): Mounted {
   })();
 
   // ---- When the figure can't be built --------------------------------------------
-  // Two free points on top of each other leave nothing to construct on.
+  // The ends of a line drawn between two free points (AB in I.1 and I.2, BC in I.2) must stay
+  // apart: on top of each other, there is no line left to build on. Other free points may meet
+  // (A on C changes nothing in I.2).
 
-  const freeIds = model.objects.filter((o) => o.kind === "point").map((o) => o.id);
+  const freeIds = new Set(model.objects.filter((o) => o.kind === "point").map((o) => o.id));
+  const pairs = model.objects.flatMap((o) =>
+    o.kind === "segment" && !o.overlay && o.ends.every((p) => freeIds.has(p)) ? [o] : [],
+  );
   const notice = el("notice");
-  const clash = (scene: Scene): [string, string] | null => {
-    for (const [i, a] of freeIds.entries()) {
-      for (const b of freeIds.slice(i + 1)) {
-        const pa = scene.get(a);
-        const pb = scene.get(b);
-        if (pa?.kind === "point" && pb?.kind === "point" && dist(pa.p, pb.p) < 10) return [a, b];
-      }
-    }
-    return null;
-  };
+  const clash = (scene: Scene) =>
+    pairs.find((seg) => {
+      const [pa, pb] = seg.ends.map((p) => scene.get(p));
+      return pa?.kind === "point" && pb?.kind === "point" && dist(pa.p, pb.p) < 10;
+    });
 
   // ---- Wiring --------------------------------------------------------------------
 
@@ -276,8 +278,8 @@ function mount(model: ProofModel): Mounted {
     });
     notice.hidden = !stuck;
     if (stuck) {
-      const [a, b] = stuck;
-      notice.textContent = `${a} sits on ${b}, so there is nothing to build on. Drag them apart.`;
+      const [a, b] = stuck.ends;
+      notice.textContent = `${a} sits on ${b}, so there is no line ${stuck.id} to build on. Drag them apart.`;
     }
     renderReadout(scene, reach);
     renderProof();
@@ -288,6 +290,7 @@ function mount(model: ProofModel): Mounted {
 
   return {
     prev: () => goTo(state.step - 1),
+    reset: () => set({ free: {} }),
     next: () => goTo(state.step + 1),
     togglePlay,
     destroy() {
@@ -330,5 +333,6 @@ function show() {
 el("prev").addEventListener("click", () => current?.prev());
 el("next").addEventListener("click", () => current?.next());
 el("play").addEventListener("click", () => current?.togglePlay());
+el("reset").addEventListener("click", () => current?.reset());
 window.addEventListener("hashchange", show);
 show();

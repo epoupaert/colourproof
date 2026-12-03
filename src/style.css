@@ -401,6 +401,7 @@ body {
 /* Keep the figure and its controls on screen on a laptop. */
 @media (min-width: 900px) {
   .layout { justify-content: center; }
+  .figure-col { position: sticky; top: 16px; }
   .figure-col { max-width: max(560px, calc((100vh - 250px) * 4 / 3)); }
 }
 
