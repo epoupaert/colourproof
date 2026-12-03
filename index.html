@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Euclid I.1 — a proof you can see and touch</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400;1,6..72,500&display=swap"
+    />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true">
+          <circle cx="11" cy="17" r="8.5" fill="none" stroke="var(--alpha)" stroke-width="1.6" />
+          <circle cx="19" cy="17" r="8.5" fill="none" stroke="var(--beta)" stroke-width="1.6" />
+          <path d="M11 17 L19 17 L15 10.1 Z" fill="var(--fill)" stroke="var(--ink)" stroke-width="1.2" stroke-linejoin="round" />
+        </svg>
+        <span class="brand-name">[App name]</span>
+      </div>
+      <nav class="breadcrumb" aria-label="Breadcrumb">
+        <span>Elements</span><span aria-hidden="true">/</span><span>Book I</span><span aria-hidden="true">/</span>
+        <span class="current">Proposition 1</span>
+      </nav>
+    </header>
+
+    <main class="layout">
+      <section class="figure-col" aria-label="Figure">
+        <div class="figure-card">
+          <div class="figure-overlay">
+            <span class="eyebrow">Figure · I.1</span>
+            <span class="hint">Drag A or B — the construction follows</span>
+          </div>
+          <div id="figure" class="figure"></div>
+          <div id="readout" class="readout"></div>
+        </div>
+        <div id="player" class="player"></div>
+      </section>
+
+      <aside class="proof-col" aria-label="Proof">
+        <span id="proof-eyebrow" class="eyebrow"></span>
+        <h1 id="proof-title" class="proof-title"></h1>
+        <ol id="steps" class="steps"></ol>
+      </aside>
+    </main>
+
+    <script type="module" src="/src/app.ts"></script>
+  </body>
+</html>
