@@ -44,6 +44,20 @@ interface Mounted {
 function mount(model: ProofModel): Mounted {
   const written = prose(model);
   const last = model.steps.length - 1;
+  /** The stop after the last step: the conclusion, with what it claims standing out. */
+  const END = model.steps.length;
+
+  /** What the conclusion is about: its segments, their ends, and the triangle or point it names. */
+  const claimed = (() => {
+    const c = model.conclusion;
+    const ids = new Set(conclusionSegments(model));
+    for (const o of model.objects) if (o.kind === "segment" && ids.has(o.id)) o.ends.forEach((p) => ids.add(p));
+    if (c.kind === "equilateral") {
+      const tri = model.objects.find((o) => o.kind === "triangle" && c.vertices.every((v) => o.id.includes(v)));
+      if (tri) ids.add(tri.id);
+    } else ids.add(c.point);
+    return ids;
+  })();
 
   /** Objects each step mentions in its sentence: what lights up when the step is in focus. */
   const mentions = written.steps.map((s) => new Set(s.runs.flatMap((r) => ("ref" in r ? [r.ref] : []))));
@@ -74,7 +88,7 @@ function mount(model: ProofModel): Mounted {
   };
   const goTo = (step: number) => {
     stopPlaying();
-    set({ step: Math.min(Math.max(step, 0), last) });
+    set({ step: Math.min(Math.max(step, 0), END) });
   };
   const togglePlay = () => {
     if (state.playing) {
@@ -82,10 +96,10 @@ function mount(model: ProofModel): Mounted {
       update();
       return;
     }
-    // Start over when the proof is already complete.
-    set({ playing: true, step: state.step >= last ? 0 : state.step + 1 });
+    // Start over when the proof is already at its conclusion.
+    set({ playing: true, step: state.step >= END ? 0 : state.step + 1 });
     timer = window.setInterval(() => {
-      if (state.step >= last) {
+      if (state.step >= END) {
         stopPlaying();
         update();
       } else {
@@ -113,25 +127,23 @@ function mount(model: ProofModel): Mounted {
     const group = new Set(equalityGroups(model).find((g) => g.some((id) => wanted.includes(id))) ?? wanted);
     const segments = model.objects.filter((o) => o.kind === "segment" && group.has(o.id));
     const tone = tones(model);
-    const items = new Map<string, { node: HTMLElement; value: HTMLElement; introducedAt: number }>();
+    const items = new Map<string, { node: HTMLElement; introducedAt: number }>();
 
-    for (const s of segments) {
+    // The equality the proof reaches, written as Euclid would: no measurement.
+    const chain = h("span", "readout-chain");
+    segments.forEach((s, i) => {
       const item = h("span", "readout-item");
-      const value = h("span", "readout-value");
+      if (i > 0) item.append(h("span", "readout-eq", "="));
       const swatch = h("span", `swatch bg-${tone.get(s.id)}`);
       swatch.setAttribute("aria-hidden", "true");
-      item.append(swatch, h("i", "readout-name", s.id), " = ", value);
-      items.set(s.id, { node: item, value, introducedAt: s.introducedAt });
-      container.append(item);
-    }
-    container.append(h("span", "readout-note", "Equal in every position you drag to."));
+      item.append(swatch, h("i", `readout-name text-${tone.get(s.id)}`, s.id));
+      items.set(s.id, { node: item, introducedAt: s.introducedAt });
+      chain.append(item);
+    });
+    container.append(chain, h("span", "readout-note", "Equal in every position you drag to."));
 
-    return (scene: Scene, reach: number) => {
-      for (const [id, { node, value, introducedAt }] of items) {
-        node.classList.toggle("is-future", introducedAt > reach);
-        const s = scene.get(id);
-        value.textContent = s?.kind === "segment" ? (dist(s.a, s.b) / 100).toFixed(2) : "—";
-      }
+    return (reach: number) => {
+      for (const { node, introducedAt } of items.values()) node.classList.toggle("is-future", introducedAt > reach);
     };
   })();
 
@@ -196,9 +208,16 @@ function mount(model: ProofModel): Mounted {
       return { li, toggle, count: step.substeps?.length ?? 0, of: step.chip.link };
     });
 
-    const conclusion = h("p", "conclusion");
+    const conclusion = h("button", "conclusion");
+    conclusion.type = "button";
     runsTo(conclusion, written.conclusion);
-    proofEnd.append(conclusion, h("span", "qef", "Q.E.F."));
+    conclusion.append(" ", h("span", "qef", "Q.E.F."));
+    conclusion.addEventListener("click", () => goTo(END));
+    conclusion.addEventListener("focus", () => set({ hover: END }));
+    conclusion.addEventListener("blur", () => set({ hover: null }));
+    proofEnd.addEventListener("pointerenter", (e) => e.pointerType === "mouse" && set({ hover: END }));
+    proofEnd.addEventListener("pointerleave", () => set({ hover: null }));
+    proofEnd.append(conclusion);
     for (const f of written.footnotes) proofEnd.append(h("p", "footnote", f));
     list.after(proofEnd);
 
@@ -215,16 +234,18 @@ function mount(model: ProofModel): Mounted {
         }
       });
       proofEnd.classList.toggle("is-future", state.step < last);
+      proofEnd.classList.toggle("is-active", state.step === END);
+      conclusion.setAttribute("aria-current", state.step === END ? "step" : "false");
     };
   })();
 
   // ---- Player ------------------------------------------------------------------
 
   const renderPlayer = (() => {
-    const pips = model.steps.map((_, n) => {
-      const b = h("button", "pip");
+    const pips = [...model.steps, null].map((_, n) => {
+      const b = h("button", n === END ? "pip pip-end" : "pip");
       b.type = "button";
-      b.setAttribute("aria-label", `Go to step ${n + 1}`);
+      b.setAttribute("aria-label", n === END ? "Go to the conclusion" : `Go to step ${n + 1}`);
       b.append(h("span", ""));
       b.addEventListener("click", () => goTo(n));
       el("pips").append(b);
@@ -239,8 +260,9 @@ function mount(model: ProofModel): Mounted {
       el("play").classList.toggle("is-playing", state.playing);
       el("play-label").textContent = state.playing ? "Pause" : "Play";
       el<HTMLButtonElement>("prev").disabled = state.step === 0;
-      el<HTMLButtonElement>("next").disabled = state.step === last;
-      el("step-count").textContent = `Step ${state.step + 1} of ${model.steps.length}`;
+      el<HTMLButtonElement>("next").disabled = state.step === END;
+      el("step-count").textContent =
+        state.step === END ? "Conclusion" : `Step ${state.step + 1} of ${model.steps.length}`;
     };
   })();
 
@@ -269,19 +291,21 @@ function mount(model: ProofModel): Mounted {
     const focus = state.hover ?? state.step;
     const stuck = clash(scene);
     // Hovering a later step previews it. When the figure can't be built, only what is given is drawn.
-    const reach = stuck ? 0 : Math.max(state.step, state.hover ?? -1);
+    const reach = stuck ? 0 : Math.min(Math.max(state.step, state.hover ?? -1), last);
+    const atEnd = focus === END;
     figure.render(scene, {
       reach,
-      highlight: new Set([...mentions[focus], ...model.steps[focus].objects]),
-      dim: state.hover !== null,
-      helpers: model.steps[focus].kind === "apply" && state.unfolded.has(focus),
+      // At the conclusion, only what it claims stands out.
+      highlight: atEnd ? claimed : new Set([...mentions[focus], ...model.steps[focus].objects]),
+      dim: state.hover !== null || atEnd,
+      helpers: !atEnd && model.steps[focus].kind === "apply" && state.unfolded.has(focus),
     });
     notice.hidden = !stuck;
     if (stuck) {
       const [a, b] = stuck.ends;
       notice.textContent = `${a} sits on ${b}, so there is no line ${stuck.id} to build on. Drag them apart.`;
     }
-    renderReadout(scene, reach);
+    renderReadout(reach);
     renderProof();
     renderPlayer();
   }

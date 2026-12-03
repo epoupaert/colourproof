@@ -225,7 +225,8 @@ body {
 .readout-item.is-future { opacity: 0.3; }
 .swatch { width: 18px; height: 3px; border-radius: 2px; }
 .readout-name { font-family: var(--serif); font-size: 17px; }
-.readout-value { font-variant-numeric: tabular-nums; min-width: 3.2em; }
+.readout-chain { display: inline-flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.readout-eq { margin-right: 10px; color: var(--muted); }
 .readout-note { margin-left: auto; font-size: 13px; font-weight: 400; color: var(--muted); }
 
 /* ---- Written proof ---- */
@@ -326,6 +327,26 @@ body {
   color: var(--muted);
 }
 .proof-end.is-future { opacity: 0.42; }
+.conclusion {
+  padding: 10px 14px;
+  margin: 0 -14px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+}
+.conclusion .qef { display: block; margin-top: 6px; }
+.proof-end:hover .conclusion { background: rgb(255 255 255 / 75%); border-color: var(--line); }
+.proof-end.is-active .conclusion {
+  background: var(--surface);
+  border-color: var(--line-strong);
+  box-shadow: 0 1px 2px rgb(27 27 31 / 5%), 0 6px 18px rgb(27 27 31 / 5%);
+}
+.conclusion:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.pip-end { flex: 0 0 18px; }
 
 /* ---- Player ---- */
 .player {
