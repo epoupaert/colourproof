@@ -1,6 +1,6 @@
 import "./style.css";
 import { PROOFS } from "../proofs";
-import { createFigure, tones, type Tone, type View } from "./figure";
+import { createFigure, frameFor, HOME, sameCamera, tones, VIEW, type Box, type Camera, type Tone, type View } from "./figure";
 import { dist, type Vec } from "./geometry";
 import { conclusionSegments, evaluate, type ProofModel, type Scene } from "./model";
 import { dragHint, eyebrow, prose, type ProseStep, type Reused, type Run } from "./prose";
@@ -445,6 +445,69 @@ function mount(model: ProofModel): Mounted {
   });
   for (const f of written.footnotes) root.end.append(h("p", "footnote", f));
 
+  // ---- Framing: after a drag, never during one ----------------------------------------
+  // While a point moves, the frame stays put (what is under the finger stays under it). Once the
+  // drag is over and has settled, the view moves once, smoothly, if the construction no longer
+  // fits (or fits the author's framing again). The page and its sheets share one camera, so a
+  // sheet's drawing stays exactly over the page's points.
+
+  let camera: Camera = HOME;
+  let fitTimer: number | undefined;
+  let tween = 0;
+  const FIT_DELAY = 700;
+  const FIT_TIME = 420;
+  const applyCamera = (c: Camera) => {
+    camera = c;
+    figure.setCamera(c);
+    for (const S of sheets.values()) S.figure.setCamera(c);
+  };
+  const cancelFit = () => {
+    window.clearTimeout(fitTimer);
+    cancelAnimationFrame(tween);
+  };
+  const moveCamera = (target: Camera) => {
+    cancelFit();
+    if (sameCamera(camera, target)) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return applyCamera(target);
+    const from = camera;
+    const start = performance.now();
+    const ease = (t: number) => 1 - Math.pow(1 - t, 3);
+    const step = (now: number) => {
+      const t = Math.min((now - start) / FIT_TIME, 1);
+      const k = ease(t);
+      // Scale is eased in its logarithm, so zooming feels even.
+      const s = Math.exp(Math.log(from.s) + (Math.log(target.s) - Math.log(from.s)) * k);
+      // Keep the view's centre moving straight: interpolate the centre, not the origin.
+      const centre = (c: Camera) => ({ x: c.ox + VIEW.width / 2 / c.s, y: c.oy + VIEW.height / 2 / c.s });
+      const a = centre(from);
+      const b = centre(target);
+      const cx = a.x + (b.x - a.x) * k;
+      const cy = a.y + (b.y - a.y) * k;
+      applyCamera({ ox: cx - VIEW.width / 2 / s, oy: cy - VIEW.height / 2 / s, s });
+      if (t < 1) tween = requestAnimationFrame(step);
+    };
+    tween = requestAnimationFrame(step);
+  };
+  const fitNow = () => {
+    const boxes = [figure.bounds(), ...(state.layer ? [sheets.get(state.layer.at)!.figure.bounds()] : [])].filter(
+      (b): b is Box => b !== null,
+    );
+    if (!boxes.length) return;
+    const box = boxes.reduce((u, b) => ({
+      x0: Math.min(u.x0, b.x0), y0: Math.min(u.y0, b.y0), x1: Math.max(u.x1, b.x1), y1: Math.max(u.y1, b.y1),
+    }));
+    moveCamera(frameFor(box, camera));
+  };
+  const onDragState = (dragging: boolean) => {
+    cancelFit();
+    if (!dragging) fitTimer = window.setTimeout(fitNow, FIT_DELAY);
+  };
+  /** Back to where the proof places its points, and to the author's framing. */
+  const reset = () => {
+    set({ free: {} });
+    moveCamera(HOME);
+  };
+
   // ---- Players: this page's, and one on each sheet --------------------------------
 
   const basePlayer = playerIn(figureCol.querySelector<HTMLElement>(".player")!);
@@ -485,7 +548,7 @@ function mount(model: ProofModel): Mounted {
     player.prev.addEventListener("click", () => goTo(track().step - 1));
     player.next.addEventListener("click", () => goTo(track().step + 1));
     player.play.addEventListener("click", togglePlay);
-    player.reset.addEventListener("click", () => set({ free: {} }));
+    player.reset.addEventListener("click", reset);
 
     // Text side: where it comes from, and the reused proof.
     const proofHost = h("div", "sheet-proof");
@@ -527,6 +590,7 @@ function mount(model: ProofModel): Mounted {
       model,
       (id, p) => set({ free: { ...state.free, [id]: p } }),
       (id) => set({ pointed: id ? { id, from: "figure" } : null }),
+      onDragState,
     );
     sheets.set(at, {
       sheet, figureHost, proofHost, figure, notice, player,
@@ -631,6 +695,7 @@ function mount(model: ProofModel): Mounted {
     model,
     (id, p) => set({ free: { ...state.free, [id]: p } }),
     (id) => set({ pointed: id ? { id, from: "figure" } : null }),
+    onDragState,
   );
   onMention = (id) => set({ pointed: id ? { id, from: "text" } : null });
   const mentionNodes = () => document.querySelectorAll<HTMLElement>(".layout .mention");
@@ -699,11 +764,12 @@ function mount(model: ProofModel): Mounted {
   return {
     prev: () => goTo(track().step - 1),
     next: () => goTo(track().step + 1),
-    reset: () => set({ free: {} }),
+    reset,
     showStatement: (on) => !state.layer && set({ hover: on ? STATEMENT : null }),
     togglePlay,
     destroy() {
       stopPlaying();
+      cancelFit();
       onMention = () => {};
       document.removeEventListener("keydown", onKey);
       window.removeEventListener("popstate", onPop);

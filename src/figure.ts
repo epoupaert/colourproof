@@ -99,8 +99,64 @@ export interface View {
   tones?: Map<string, Tone>;
 }
 
+// ---- Framing -----------------------------------------------------------------
+// The figure is drawn through a camera: view = (model − origin) × scale. It starts at HOME, the
+// author's framing. After a drag (never during one) the app may move it so the construction fits.
+
+export interface Camera {
+  ox: number;
+  oy: number;
+  s: number;
+}
+export const HOME: Camera = { ox: 0, oy: 0, s: 1 };
+
+/** A box in model coordinates. */
+export interface Box {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
+/** Room kept around the construction, in view units (labels sit outside points and circles). */
+const FIT_MARGIN = 44;
+
+/**
+ * Where the camera should be for this construction. HOME whenever everything fits it; otherwise the
+ * current framing if it still holds everything without being much too wide; otherwise a new one,
+ * centred, never zoomed in past HOME.
+ */
+export function frameFor(box: Box | null, current: Camera): Camera {
+  if (!box) return current;
+  const W = VIEW.width;
+  const H = VIEW.height;
+  const m = FIT_MARGIN - 0.5; // a little slack, so a framing that was fitted exactly still counts
+  const fits = (c: Camera) =>
+    (box.x0 - c.ox) * c.s >= m &&
+    (box.y0 - c.oy) * c.s >= m &&
+    (box.x1 - c.ox) * c.s <= W - m &&
+    (box.y1 - c.oy) * c.s <= H - m;
+  if (fits(HOME)) return HOME;
+  const w = Math.max(box.x1 - box.x0, 1);
+  const h = Math.max(box.y1 - box.y0, 1);
+  const needed = Math.min((W - 2 * FIT_MARGIN) / w, (H - 2 * FIT_MARGIN) / h);
+  // Keep the current framing while it holds everything and is not more than ~1.6× too wide.
+  if (fits(current) && current.s >= needed * 0.6) return current;
+  const sc = Math.min(1, needed);
+  const cx = (box.x0 + box.x1) / 2;
+  const cy = (box.y0 + box.y1) / 2;
+  return { ox: cx - W / 2 / sc, oy: cy - H / 2 / sc, s: sc };
+}
+
+export const sameCamera = (a: Camera, b: Camera) =>
+  Math.abs(a.ox - b.ox) < 0.5 && Math.abs(a.oy - b.oy) < 0.5 && Math.abs(a.s - b.s) < 1e-3;
+
 export interface Figure {
   render(scene: Scene, view: View): void;
+  /** Draw through this camera (the last scene again). */
+  setCamera(c: Camera): void;
+  /** What is drawn now, in model coordinates. */
+  bounds(): Box | null;
 }
 
 export function createFigure(
@@ -109,7 +165,12 @@ export function createFigure(
   onDrag: (pointId: string, p: Vec) => void,
   /** The pointer is over an object of the figure (null: over none). */
   onHover: (id: string | null) => void = () => {},
+  /** A drag starts or ends (to frame the figure only once it is over). */
+  onDragState: (dragging: boolean) => void = () => {},
 ): Figure {
+  let camera: Camera = HOME;
+  const toModel = (p: Vec): Vec => vec(camera.ox + p.x / camera.s, camera.oy + p.y / camera.s);
+  const T = (p: Vec): Vec => vec((p.x - camera.ox) * camera.s, (p.y - camera.oy) * camera.s);
   const tone = tones(model);
   const root = svg(
     "svg",
@@ -236,15 +297,17 @@ export function createFigure(
     dragging = { id, pointerId: e.pointerId, halo };
     halo.classList.add("is-active");
     root.classList.add("is-dragging");
+    onDragState(true);
   }
   root.addEventListener("pointermove", (e) => {
-    if (dragging?.pointerId === e.pointerId) onDrag(dragging.id, toView(e));
+    if (dragging?.pointerId === e.pointerId) onDrag(dragging.id, toModel(toView(e)));
   });
   const endDrag = (e: PointerEvent) => {
     if (dragging?.pointerId !== e.pointerId) return;
     dragging.halo.classList.remove("is-active");
     root.classList.remove("is-dragging");
     dragging = null;
+    onDragState(false);
   };
   root.addEventListener("pointerup", endDrag);
   root.addEventListener("pointercancel", endDrag);
@@ -258,7 +321,51 @@ export function createFigure(
     for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, String(v));
   };
 
+  const isVisible = (key: string, part: Parts, view: View) =>
+    view.only
+      ? view.only.has(part.object) && !key.startsWith("tick:")
+      : part.introducedAt <= view.reach && (!part.helper || view.helpers);
+
+  /** The scene as seen through the camera. */
+  const through = (scene: Scene): Scene => {
+    const out: Scene = new Map();
+    for (const [id, sh] of scene) {
+      if (!sh) out.set(id, sh);
+      else if (sh.kind === "point") out.set(id, { ...sh, p: T(sh.p) });
+      else if (sh.kind === "segment") out.set(id, { ...sh, a: T(sh.a), b: T(sh.b) });
+      else if (sh.kind === "ray") out.set(id, { ...sh, a: T(sh.a), b: T(sh.b), end: T(sh.end) });
+      else if (sh.kind === "circle") out.set(id, { ...sh, c: T(sh.c), r: sh.r * camera.s });
+      else out.set(id, { ...sh, pts: sh.pts.map(T) as typeof sh.pts });
+    }
+    return out;
+  };
+
+  let last: { scene: Scene; view: View } | null = null;
+  let box: Box | null = null;
+
   function render(scene: Scene, view: View) {
+    last = { scene, view };
+    // What is drawn, in model coordinates: what framing has to hold.
+    const xs: number[] = [];
+    const ys: number[] = [];
+    const add2 = (p: Vec, r = 0) => {
+      xs.push(p.x - r, p.x + r);
+      ys.push(p.y - r, p.y + r);
+    };
+    for (const [key, part] of parts) {
+      const sh = scene.get(part.object);
+      if (!sh || key.startsWith("tick:") || !isVisible(key, part, view)) continue;
+      if (sh.kind === "point") add2(sh.p);
+      else if (sh.kind === "segment") (add2(sh.a), add2(sh.b));
+      else if (sh.kind === "ray") (add2(sh.a), add2(sh.end));
+      else if (sh.kind === "circle") add2(sh.c, sh.r);
+      else sh.pts.forEach((p) => add2(p));
+    }
+    box = xs.length ? { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) } : null;
+    draw(through(scene), view);
+  }
+
+  function draw(scene: Scene, view: View) {
     // Labels are pushed away from the centroid of the points.
     const pts = [...scene.values()].flatMap((s) => (s?.kind === "point" ? [s.p] : []));
     const centroid = scale(pts.reduce(add, vec(0, 0)), 1 / Math.max(pts.length, 1));
@@ -315,9 +422,7 @@ export function createFigure(
       }
       root.classList.toggle("is-opened", view.only !== undefined);
 
-      const visible = view.only
-        ? view.only.has(part.object) && !key.startsWith("tick:")
-        : part.introducedAt <= view.reach && (!part.helper || view.helpers);
+      const visible = isVisible(key, part, view);
       const lit = view.highlight.has(part.object);
       const faint = view.faint?.has(part.object) ?? false;
       for (const node of nodes) {
@@ -378,5 +483,12 @@ export function createFigure(
     }
   }
 
-  return { render };
+  return {
+    render,
+    setCamera(c: Camera) {
+      camera = c;
+      if (last) draw(through(last.scene), last.view);
+    },
+    bounds: () => box,
+  };
 }
