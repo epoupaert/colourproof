@@ -4,6 +4,8 @@ import { dist, vec } from "./geometry";
 import type { AssumptionName, RefName } from "./references";
 import { register } from "./registry";
 import {
+  displayNames,
+  type CutOff,
   choiceNeedsLine,
   choicePoints,
   chosen,
@@ -32,14 +34,19 @@ export class SegmentSpec {
     readonly ends: [string, string],
     readonly at?: string,
     readonly equalTo?: string,
+    readonly within?: string,
   ) {}
   /** It starts at this point (one of its ends): "at the point A, AL …". */
   from(point: string): SegmentSpec {
-    return new SegmentSpec(this.ends, point, this.equalTo);
+    return new SegmentSpec(this.ends, point, this.equalTo, this.within);
   }
   /** It is equal to this segment. */
   equals(other: string): SegmentSpec {
-    return new SegmentSpec(this.ends, this.at, other);
+    return new SegmentSpec(this.ends, this.at, other, this.within);
+  }
+  /** It lies on this line, from one of its ends: "AE, cut off from AB". */
+  on(line: string): SegmentSpec {
+    return new SegmentSpec(this.ends, this.at, this.equalTo, line);
   }
 }
 
@@ -204,7 +211,7 @@ class ProofBuilder {
   }
 
   /** Construct by a proposition: `construct(triangle("D", "A", "B").equilateral(), by(I1))`. */
-  construct(spec: TriangleSpec, justification: ByProposition): this;
+  construct(spec: TriangleSpec | SegmentSpec, justification: ByProposition): this;
   construct(
     specs: CircleSpec | SegmentSpec | ExtendSpec | (CircleSpec | SegmentSpec | ExtendSpec)[],
     justification: Justification,
@@ -257,43 +264,80 @@ class ProofBuilder {
   }
 
   /**
-   * Reuse a proposition by calling it, as one step. What is asked for is matched against its
-   * capabilities (from the registry): the triangle's one new vertex is the point it gives back,
-   * and the others, in the order written, are the ends of the line it takes (I.1's A, B, C are
-   * I.2's A, B, D). Nothing of it is copied: the step calls it with these points.
+   * Reuse a proposition by calling it, as one step. What is asked for is written as that
+   * proposition concludes it, and matched against its capabilities (from the registry):
+   * - I.1: `triangle("D", "A", "B").equilateral()`. The one new vertex is the point it gives back;
+   *   the others, in the order written, are the ends of the line it takes (I.1's A, B, C → A, B, D).
+   * - I.2: `segment("A", "D").from("A").equals("CF")`. A is the point it takes, CF the line, in the
+   *   order written, and D the end it gives back (I.2's A, B, C, L → A, C, F, D).
+   * Nothing of it is copied: the step calls it with these points.
    */
   private reuse(proof: ProofModel, spec: unknown): this {
     const cap = register(proof).capabilities;
-    const what =
-      cap.gives.kind === "equilateral" ? "an equilateral triangle on a given straight line" : "a straight line placed equal to another";
+    const c = proof.conclusion;
+    const what = {
+      equilateral: "an equilateral triangle on a given straight line",
+      placedEqual: "a straight line placed equal to another",
+      cutOff: "a straight line cut off equal to another",
+    }[c.kind];
     const fail = (why: string): never => {
       throw new Error(`by(${proof.id}): ${proof.id} constructs ${what}; ${why}`);
     };
-    if (cap.gives.kind !== "equilateral") throw new Error(`by(${proof.id}): cannot reuse ${proof.id} yet`);
-    if (!(spec instanceof TriangleSpec) || !spec.isEquilateral) return fail('ask for one, e.g. triangle("D", "A", "B").equilateral()');
-
-    // What it takes: one line, by its ends. What it gives: one new point.
-    const line = cap.takes.length === 1 && cap.takes[0].kind === "segment" ? cap.takes[0] : fail("cannot match what it takes yet");
     const theirFresh = cap.gives.points;
+    const bound = (inputs: Record<string, string>) => {
+      if (cap.inputs.some((p) => !inputs[p])) fail("cannot match what it takes yet");
+      return inputs;
+    };
 
-    // The triangle asked for: one new point, and the ends of a line of this proof.
-    const fresh = spec.vertices.filter((v) => !this.find(v));
-    const ends = spec.vertices.filter((v) => this.find(v));
-    const name = spec.vertices.join("");
-    if (fresh.length !== 1 || ends.length !== 2 || theirFresh.length !== 1) {
-      fail(`the triangle ${name} must have one new point and the ends of a line`);
+    if (c.kind === "equilateral") {
+      if (!(spec instanceof TriangleSpec) || !spec.isEquilateral) return fail('ask for one, e.g. triangle("D", "A", "B").equilateral()');
+      const line = cap.takes.length === 1 && cap.takes[0].kind === "segment" ? cap.takes[0] : fail("cannot match what it takes yet");
+      const fresh = spec.vertices.filter((v) => !this.find(v));
+      const ends = spec.vertices.filter((v) => this.find(v));
+      const name = spec.vertices.join("");
+      if (fresh.length !== 1 || ends.length !== 2 || theirFresh.length !== 1) {
+        fail(`the triangle ${name} must have one new point and the ends of a line`);
+      }
+      if (!this.findSegment(ends.join(""))) fail(`there is no line ${ends.join("")} to construct it on; join ${ends.join(" and ")} first`);
+      const inputs = bound({ [line.ends[0]]: ends[0], [line.ends[1]]: ends[1] });
+      const triangle = proof.objects.find((o) => o.kind === "triangle")!.id;
+      return this.call(proof, inputs, { [theirFresh[0]]: fresh[0] }, { [triangle]: name });
     }
-    const ours = this.findSegment(ends.join(""));
-    if (!ours) fail(`there is no line ${ends.join("")} to construct it on; join ${ends.join(" and ")} first`);
-    return this.call(proof, { [line.ends[0]]: ends[0], [line.ends[1]]: ends[1] }, { [theirFresh[0]]: fresh[0] }, name);
+
+    if (c.kind === "placedEqual") {
+      if (!(spec instanceof SegmentSpec) || !spec.at || !spec.equalTo) {
+        return fail('ask for one, e.g. segment("A", "D").from("A").equals("CF")');
+      }
+      const name = spec.ends.join("");
+      if (!spec.ends.includes(spec.at)) fail(`${spec.at} is not an end of ${name}`);
+      const fresh = spec.ends.find((e) => e !== spec.at)!;
+      if (this.find(fresh)) fail(`${fresh} must be a new point, the other end of ${name}`);
+      this.expectPoint(spec.at);
+      if (!this.findSegment(spec.equalTo)) fail(`there is no line ${spec.equalTo}`);
+      const given = this.segmentByName(spec.equalTo);
+      const [u, v] = [...spec.equalTo];
+      const theirs = proof.objects.find((o) => o.id === c.equalTo);
+      if (theirs?.kind !== "segment" || given.ends.length !== 2) fail("cannot match what it takes yet");
+      const [t0, t1] = (theirs as Extract<GeoObject, { kind: "segment" }>).ends;
+      const inputs = bound({ [c.point]: spec.at, [t0]: u, [t1]: v });
+      return this.call(proof, inputs, { [theirFresh[0]]: fresh }, {});
+    }
+
+    throw new Error(`by(${proof.id}): cannot reuse ${proof.id} yet`);
   }
 
   /**
    * One step that calls a proposition: its given points bound to `inputs`, the points it gives
-   * back named by `outputs`, and what its conclusion states (the triangle's sides, the triangle)
-   * named here too. Everything else it builds stays inside the call ("I.1/α").
+   * back named by `outputs`, and what its conclusion states (the triangle's sides, the triangle,
+   * the placed line) named here too: by `named`, or by their points. Everything else it builds
+   * stays inside the call ("I.1/α").
    */
-  private call(proof: ProofModel, inputs: Record<string, string>, outputs: Record<string, string>, triangleName: string): this {
+  private call(
+    proof: ProofModel,
+    inputs: Record<string, string>,
+    outputs: Record<string, string>,
+    named: Record<string, string>,
+  ): this {
     const at = this.steps.length;
     const cap = register(proof).capabilities;
     for (const ours of Object.values(inputs)) this.expectPoint(ours);
@@ -316,19 +360,21 @@ class ProofBuilder {
         renaming[o.id] = existing?.id ?? this.addSegment(new SegmentSpec(ends), at);
         if (!existing) created.push(renaming[o.id]);
       } else if (o.kind === "triangle") {
-        // Named as asked: "the triangle DAB".
-        this.add({ kind: "triangle", id: triangleName, introducedAt: at, vertices: o.vertices.map(n) as [string, string, string] });
-        renaming[o.id] = triangleName;
-        created.push(triangleName);
+        const vertices = o.vertices.map(n) as [string, string, string];
+        const name = named[o.id] ?? vertices.join("");
+        this.add({ kind: "triangle", id: name, introducedAt: at, vertices });
+        renaming[o.id] = name;
+        created.push(name);
       }
     }
-    // Its given line, if this proof has it (AB), and everything else by its place in the call.
+    // Its lines between points shared with this proof (its given line, AB), and the rest by its place in the call.
+    const shared = (p: string) => renaming[p] !== undefined && !renaming[p].includes("/");
     for (const o of proof.objects) {
       if (renaming[o.id]) continue;
-      const seg = o.kind === "segment" ? this.findSegment(o.ends.map(n).join("")) : undefined;
+      const seg = o.kind === "segment" && o.ends.every(shared) ? this.findSegment(o.ends.map(n).join("")) : undefined;
       renaming[o.id] = seg?.id ?? n(o.id);
     }
-    this.steps.push({ kind: "apply", proof, renaming, objects: created, justification: { kind: "by", ref: proof.id } });
+    this.steps.push({ kind: "apply", proof, renaming, names: {}, objects: created, justification: { kind: "by", ref: proof.id } });
     return this;
   }
 
@@ -435,6 +481,15 @@ class ProofBuilder {
       conclusion = { kind: "equilateral", vertices: [a, b, c] } satisfies Equilateral;
       // The triangle appears with the last step, which establishes it.
       this.add({ kind: "triangle", id: a + b + c, introducedAt: this.steps.length - 1, vertices: [a, b, c] });
+    } else if (what.within) {
+      // "From AB the greater, AE has been cut off equal to CF the less."
+      const name = what.ends.join("");
+      const seg = this.segmentByName(name);
+      const from = this.segmentByName(what.within);
+      if (!seg.ends.some((e) => from.ends.includes(e))) throw new Error(`concludes: ${name} does not start at an end of ${what.within}`);
+      if (!what.equalTo) throw new Error(`concludes: say what ${name} equals, e.g. .equals("CF")`);
+      const equalTo = this.segmentByName(what.equalTo);
+      conclusion = { kind: "cutOff", segment: seg.id, from: from.id, equalTo: equalTo.id } satisfies CutOff;
     } else {
       const name = what.ends.join("");
       const seg = this.segmentByName(name);
@@ -443,6 +498,8 @@ class ProofBuilder {
       const equalTo = this.segmentByName(what.equalTo);
       conclusion = { kind: "placedEqual", point: what.at, segment: seg.id, equalTo: equalTo.id } satisfies PlacedEqual;
     }
+    // Now that every name of this proof is known, name what each call builds inside without clashes.
+    for (const s of this.steps) if (s.kind === "apply") s.names = displayNames(s, this.objects);
     return {
       id: this.id,
       title: this.title,

@@ -53,6 +53,14 @@ const reusedTriangle = (step: Apply) => {
   };
 };
 
+/** The line a reused I.2 places, in this proof's names: at which point, and equal to what. */
+const placedBy = (step: Apply) => {
+  const c = step.proof.conclusion;
+  if (c.kind !== "placedEqual") return null;
+  const n = (id: string) => step.renaming[id] ?? id;
+  return { point: n(c.point), segment: n(c.segment), equalTo: n(c.equalTo) };
+};
+
 const circlesOf = (p: MeetPoint, k: Kit) => p.on.filter((id) => k.byId.get(id)?.kind === "circle");
 
 // ---- Euclid, in Heath's English -----------------------------------------------------
@@ -61,6 +69,7 @@ const circlesOf = (p: MeetPoint, k: Kit) => p.on.filter((id) => k.byId.get(id)?.
 const HEATH: Record<string, string> = {
   "I.1": "On a given finite straight line to construct an equilateral triangle.",
   "I.2": "To place at a given point (as an extremity) a straight line equal to a given straight line.",
+  "I.3": "Given two unequal straight lines, to cut off from the greater a straight line equal to the less.",
 };
 
 /** The common notions whose statement replaces "since …" in a claim. */
@@ -74,13 +83,23 @@ export const euclid: Wording = {
   // Heath's own words where we have them; otherwise said in his manner, from what it concludes.
   statement: (model) =>
     HEATH[model.id] ??
-    (model.conclusion.kind === "equilateral"
-      ? "On a given straight line to construct an equilateral triangle."
-      : "To place at a given point a straight line equal to a given straight line."),
+    {
+      equilateral: "On a given straight line to construct an equilateral triangle.",
+      placedEqual: "To place at a given point a straight line equal to a given straight line.",
+      cutOff: "Given two unequal straight lines, to cut off from the greater a straight line equal to the less.",
+    }[model.conclusion.kind],
   close: "Q.E.F.",
 
   // "Let A be the given point, and BC the given straight line."
   given(objects, k) {
+    // "Let AB, CF be the two given unequal straight lines, and let AB be the greater of them."
+    const c = k.model.conclusion;
+    if (c.kind === "cutOff") {
+      return [
+        k.t("Let "), ...k.list(objects.map((o) => [k.ref(o.id)])), k.t(" be the two given unequal straight lines, and let "),
+        k.ref(c.from), k.t(" be the greater of them."),
+      ];
+    }
     // The given lines are called what the statement calls them ("a given finite straight line").
     const line = euclid.statement(k.model).includes("finite straight line") ? "finite straight line" : "straight line";
     const parts = objects.map((o, i) => [k.ref(o.id), k.t(`${i === 0 ? " be" : ""} the given ${o.kind === "segment" ? line : "point"}`)]);
@@ -106,8 +125,15 @@ export const euclid: Wording = {
     const line = p.on.find((id) => !circles.includes(id))!;
     return [k.t("Let "), k.ref(p.id), k.t(" be the point where "), k.ref(circles[0]), k.t(" meets "), k.ref(line), k.t(".")];
   },
-  // "On AB construct the equilateral triangle DAB."
+  // "On AB construct the equilateral triangle DAB." / "At the point A let AD be placed equal to CF."
   reuse(step, k) {
+    const placed = placedBy(step);
+    if (placed) {
+      return [
+        k.t("At the point "), k.ref(placed.point), k.t(" let "), k.ref(placed.segment), k.t(" be placed equal to the straight line "),
+        k.ref(placed.equalTo), k.t("."),
+      ];
+    }
     const { base, triangle } = reusedTriangle(step);
     return [k.t("On "), k.ref(base), k.t(" construct the equilateral triangle "), k.ref(triangle), k.t(".")];
   },
@@ -127,10 +153,15 @@ export const euclid: Wording = {
   conclusion: (c, k) =>
     c.kind === "equilateral"
       ? [k.t("Therefore the triangle "), k.ref(c.vertices.join("")), k.t(" is equilateral.")]
-      : [
-          k.t("Therefore at the given point "), k.ref(c.point), k.t(" the straight line "), k.ref(c.segment),
-          k.t(" is placed equal to "), k.ref(c.equalTo), k.t("."),
-        ],
+      : c.kind === "placedEqual"
+        ? [
+            k.t("Therefore at the given point "), k.ref(c.point), k.t(" the straight line "), k.ref(c.segment),
+            k.t(" is placed equal to "), k.ref(c.equalTo), k.t("."),
+          ]
+        : [
+            k.t("Therefore from "), k.ref(c.from), k.t(" the greater "), k.ref(c.segment),
+            k.t(" has been cut off equal to "), k.ref(c.equalTo), k.t(" the less."),
+          ],
 };
 
 // ---- Modern --------------------------------------------------------------------------
@@ -154,13 +185,18 @@ export const modern: Wording = {
   id: "modern",
   label: "Modern",
   statement: (model) =>
-    model.conclusion.kind === "equilateral"
-      ? "Construct an equilateral triangle on a given segment."
-      : "From a given point, construct a segment equal to a given segment.",
+    ({
+      equilateral: "Construct an equilateral triangle on a given segment.",
+      placedEqual: "From a given point, construct a segment equal to a given segment.",
+      cutOff: "Given two segments, cut off from the longer a segment equal to the shorter.",
+    })[model.conclusion.kind],
   close: "∎",
 
   // "Let A be a point and BC a segment."
   given(objects, k) {
+    // "Let AB and CF be segments, AB the longer."
+    const c = k.model.conclusion;
+    if (c.kind === "cutOff") return [k.t("Let "), ...k.refs(objects.map((o) => o.id)), k.t(" be segments, "), k.ref(c.from), k.t(" the longer.")];
     const parts = objects.map((o, i) => [
       k.ref(o.id),
       k.t(`${i === 0 ? " be" : ""} a ${o.kind === "segment" ? "segment" : "point"}`),
@@ -187,8 +223,12 @@ export const modern: Wording = {
     const choice = p.choose.length ? [k.t(" "), ...choiceWords(p, k)] : [];
     return [k.t("Let "), k.ref(p.id), k.t(" be the intersection of "), ...k.refs(p.on), ...choice, k.t(".")];
   },
-  // "Construct the equilateral triangle DAB on AB."
+  // "Construct the equilateral triangle DAB on AB." / "From A, construct the segment AD equal to CF."
   reuse(step, k) {
+    const placed = placedBy(step);
+    if (placed) {
+      return [k.t("From "), k.ref(placed.point), k.t(", construct the segment "), k.ref(placed.segment), k.t(" equal to "), k.ref(placed.equalTo), k.t(".")];
+    }
     const { base, triangle } = reusedTriangle(step);
     return [k.t("Construct the equilateral triangle "), k.ref(triangle), k.t(" on "), k.ref(base), k.t(".")];
   },
@@ -212,7 +252,9 @@ export const modern: Wording = {
   conclusion: (c, k) =>
     c.kind === "equilateral"
       ? [k.t("Hence the triangle "), k.ref(c.vertices.join("")), k.t(" is equilateral.")]
-      : [k.t("Hence the segment "), k.ref(c.segment), k.t(", from "), k.ref(c.point), k.t(", is equal to "), k.ref(c.equalTo), k.t(".")],
+      : c.kind === "placedEqual"
+        ? [k.t("Hence the segment "), k.ref(c.segment), k.t(", from "), k.ref(c.point), k.t(", is equal to "), k.ref(c.equalTo), k.t(".")]
+        : [k.t("Hence "), k.ref(c.segment), k.t(", cut off from "), k.ref(c.from), k.t(", is equal to "), k.ref(c.equalTo), k.t(".")],
 };
 
 export const WORDINGS = { euclid, modern } as const;

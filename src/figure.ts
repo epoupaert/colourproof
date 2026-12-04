@@ -47,8 +47,8 @@ export function tones(model: ProofModel): Map<string, Tone> {
     if (o.kind === "extension") result.set(o.id, "ink");
     if (o.kind === "triangle") result.set(o.id, "fill");
   }
-  // What calls build inside (I.1's circles in I.2) is drawn faintly, in ink.
-  for (const h of callInternals(model)) result.set(h.id, "ink");
+  // What calls build inside (I.1's circles in I.2) is drawn in ink; opened, in its own colours.
+  for (const h of callInternals(model)) result.set(h.id, h.kind === "triangle" ? "fill" : "ink");
   for (const group of equalityGroups(model)) {
     const colour = group.map((id) => result.get(id)).find((t) => t && t !== "ink");
     if (colour) for (const id of group) if (radiusOfNone.has(id)) result.set(id, colour);
@@ -62,6 +62,8 @@ interface Parts {
   introducedAt: number;
   /** Drawn only when the view asks for helpers. */
   helper?: boolean;
+  /** Built inside a call (I.2 inside I.3): drawn only when the call is opened. */
+  inside?: boolean;
   /** The shape is a text label placed at a point (the named end of a produced line). */
   textAt?: boolean;
   /** For a point on a line (or a line's end): that line, to place the label clear of it. */
@@ -203,7 +205,13 @@ export function createFigure(
   };
 
   const parts = new Map<string, Parts>();
-  const byKind = (k: GeoObject["kind"]) => model.objects.filter((o) => o.kind === k);
+  // This proof's objects, and what its calls build inside (drawn when a call is opened), labelled as named here.
+  const internals = callInternals(model);
+  const inside = new Set(internals.map((o) => o.id));
+  const all: GeoObject[] = [...model.objects, ...internals];
+  const named = new Map(internals.map((o) => [o.id, o.label]));
+  const nameOf = (id: string) => named.get(id) ?? id;
+  const byKind = (k: GeoObject["kind"]) => all.filter((o) => o.kind === k);
   const label = (text: string, t: Tone) => {
     const node = svg("text", { class: `fig-label fill-${t}` }, labels);
     node.textContent = text;
@@ -215,10 +223,11 @@ export function createFigure(
 
   for (const o of byKind("triangle")) {
     const shape = svg("polygon", { class: `fig-fill fill-${tone.get(o.id)}` }, fills);
-    parts.set(o.id, { object: o.id, introducedAt: o.introducedAt, shape, hit: hitArea("polygon", o.id, hitFills) });
+    parts.set(o.id, { object: o.id, introducedAt: o.introducedAt, inside: inside.has(o.id), shape, hit: hitArea("polygon", o.id, hitFills) });
   }
-  // What a called proposition builds inside: drawn faintly, when its step is in focus or opened.
-  for (const o of callInternals(model)) {
+  // A called proposition's circles: drawn faintly when its step is in focus, and when it is opened.
+  for (const o of internals) {
+    if (o.kind !== "circle") continue;
     const shape = svg("circle", { class: "fig-helper stroke-ink" }, lines);
     parts.set(o.id, { object: o.id, introducedAt: o.introducedAt, helper: true, shape });
   }
@@ -231,7 +240,7 @@ export function createFigure(
   }
   for (const o of byKind("extension")) {
     const shape = svg("line", { class: "fig-extension draw stroke-ink", ...drawn }, lines);
-    parts.set(o.id, { object: o.id, introducedAt: o.introducedAt, shape, hit: hitArea("line", o.id, hitLines) });
+    parts.set(o.id, { object: o.id, introducedAt: o.introducedAt, inside: inside.has(o.id), shape, hit: hitArea("line", o.id, hitLines) });
   }
   // Later segments first, so the given one sits on top. Segments only named by claims (BG, DL…)
   // lie along other lines: they go underneath, so the triangle's sides stay visible on top of them.
@@ -240,7 +249,7 @@ export function createFigure(
     const kind = o.overlay ? " is-overlay" : o.introducedAt === 0 ? " is-given" : "";
     const shape = svg("line", { class: `fig-segment draw stroke-${tone.get(o.id)}${kind}`, ...drawn }, o.overlay ? overlays : segs);
     const hit = hitArea("line", o.id, hitLines);
-    parts.set(o.id, { object: o.id, introducedAt: o.introducedAt, shape, overlay: o.overlay, hit });
+    parts.set(o.id, { object: o.id, introducedAt: o.introducedAt, inside: inside.has(o.id), shape, overlay: o.overlay, hit });
   }
   // Equal-length tick marks: one per segment, from the first claim that mentions it.
   model.steps.forEach((step, i) => {
@@ -251,7 +260,7 @@ export function createFigure(
       parts.set(`tick:${id}`, { object: id, introducedAt: i, shape });
     }
   });
-  for (const o of model.objects) {
+  for (const o of all) {
     if (o.kind === "point") {
       const halo = svg("circle", { class: "fig-halo", r: 15 }, points);
       const shape = svg("circle", { class: "fig-point is-free", r: 6.5 }, points);
@@ -262,14 +271,15 @@ export function createFigure(
       parts.set(o.id, { object: o.id, introducedAt: o.introducedAt, shape, halo, handle, label: label(o.id, "ink") });
     } else if (o.kind === "meet" || o.kind === "result") {
       const shape = svg("circle", { class: "fig-point is-derived", r: 6 }, points);
-      const line = o.kind === "result" ? undefined : o.on.find((id) => model.objects.some((x) => x.id === id && (x.kind === "extension" || x.kind === "segment")));
+      const line = o.kind === "result" ? undefined : o.on.find((id) => all.some((x) => x.id === id && (x.kind === "extension" || x.kind === "segment")));
       const hit = hitArea("circle", o.id, hitPoints);
       hit.setAttribute("r", "14");
-      parts.set(o.id, { object: o.id, introducedAt: o.introducedAt, shape, label: label(o.id, "ink"), line, hit });
+      const at = { object: o.id, introducedAt: o.introducedAt, inside: inside.has(o.id) };
+      parts.set(o.id, { ...at, shape, label: label(nameOf(o.id), "ink"), line, hit });
     } else if (o.kind === "end") {
-      const shape = label(o.id, "ink");
+      const shape = label(nameOf(o.id), "ink");
       shape.classList.add("is-end");
-      parts.set(o.id, { object: o.id, introducedAt: o.introducedAt, shape, textAt: true, line: o.line });
+      parts.set(o.id, { object: o.id, introducedAt: o.introducedAt, inside: inside.has(o.id), shape, textAt: true, line: o.line });
     }
   }
 
@@ -319,7 +329,7 @@ export function createFigure(
   const isVisible = (key: string, part: Parts, view: View) =>
     view.only
       ? view.only.has(part.object) && !key.startsWith("tick:")
-      : part.introducedAt <= view.reach && (!part.helper || view.helpers);
+      : part.introducedAt <= view.reach && (!part.helper || view.helpers) && !part.inside;
 
   /** The scene as seen through the camera. */
   const through = (scene: Scene): Scene => {

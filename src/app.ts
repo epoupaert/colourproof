@@ -144,7 +144,7 @@ function claimedBy(model: ProofModel): Set<string> {
   if (c.kind === "equilateral") {
     const tri = model.objects.find((o) => o.kind === "triangle" && c.vertices.every((v) => o.id.includes(v)));
     if (tri) ids.add(tri.id);
-  } else ids.add(c.point);
+  } else if (c.kind === "placedEqual") ids.add(c.point);
   return ids;
 }
 

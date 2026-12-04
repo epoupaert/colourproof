@@ -89,7 +89,6 @@ function write(model: ProofModel, wording: Wording): { steps: ProseStep[]; concl
       case "claim":
         return wording.claim(step, k);
       case "apply":
-        if (step.proof.conclusion.kind !== "equilateral") throw new Error(`No sentence for applying ${step.proof.id}`);
         return wording.reuse(step, k);
     }
   };
@@ -101,9 +100,8 @@ function write(model: ProofModel, wording: Wording): { steps: ProseStep[]; concl
     const rename = (r: Run): Run => {
       if ("text" in r) return r.eq ? { ...r, eq: [n(r.eq[0]), n(r.eq[1])] } : r;
       const id = n(r.ref);
-      // Keep how the reused proof writes it ("α", "BA"), with points renamed (C → D).
-      const shown = r.label ? r.label.replace(/[A-Z]/g, (p) => n(p)) : id;
-      const label = id.includes("/") ? r.ref : shown;
+      // Keep how the reused proof writes it ("α", "BA"), with its names here (C → D, and inside the call D → H).
+      const label = r.label ? r.label.replace(/[A-Z]/g, (p) => step.names[p] ?? p) : (step.names[r.ref] ?? id);
       // In the reused proof's own colours (α blue, DA as its radius), as it is drawn when opened.
       return label !== id ? { ref: id, tone: r.tone, label } : { ref: id, tone: r.tone };
     };

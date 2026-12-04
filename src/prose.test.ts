@@ -165,3 +165,20 @@ describe("wordings", () => {
     expect(eqs).toEqual(["DA=DB", "DL=DG", "AL=BG"]);
   });
 });
+
+describe("I.3 in modern terms", () => {
+  it("states and concludes the cut-off", async () => {
+    const { default: I3 } = await import("../proofs/I.3");
+    const p = prose(I3, modern);
+    expect(p.statement).toBe("Given two segments, cut off from the longer a segment equal to the shorter.");
+    expect(p.steps.map((s) => plain(s.runs))).toEqual([
+      "Let AB and CF be segments, AB the longer.",
+      "From A, construct the segment AD equal to CF.",
+      "Draw the circle α with centre A through D.",
+      "Let E be the intersection of α and AB beyond A.",
+      "AE = AD, as radii of α.",
+      "Since AE = AD and CF = AD, AE = CF.",
+    ]);
+    expect(plain(p.conclusion)).toBe("Hence AE, cut off from AB, is equal to CF.");
+  });
+});

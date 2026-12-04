@@ -83,16 +83,78 @@ export type GeoObject =
 export const isPoint = (o: GeoObject): boolean =>
   o.kind === "point" || o.kind === "meet" || o.kind === "end" || o.kind === "result";
 
+/** An object a called proposition builds inside (I.2's circle γ inside I.3), as the figure draws it. */
+export type Internal = GeoObject & {
+  /** Its letter or name here, chosen not to clash with this proof's own ("D" may become "H"). */
+  label: string;
+};
+
 /**
- * What calls build inside, shown faintly when their step is in focus or opened: the called
- * proofs' circles, by their names in the scene ("I.1/α").
+ * What calls build inside, by their ids in the scene ("I.2/γ"), with their references renamed:
+ * drawn when the call is opened, and the circles faintly when its step is in focus. Calls a
+ * called proof makes itself are left inside it.
  */
-export const callInternals = (model: Pick<ProofModel, "objects">): { id: string; introducedAt: number }[] =>
-  model.objects.flatMap((o) =>
-    o.kind === "call"
-      ? o.proof.objects.filter((x) => x.kind === "circle").map((x) => ({ id: `${o.id}/${x.id}`, introducedAt: o.introducedAt }))
-      : [],
-  );
+export function callInternals(model: Pick<ProofModel, "objects" | "steps">): Internal[] {
+  const own = new Set(model.objects.map((o) => o.id));
+  return model.steps.flatMap((step, at) => {
+    if (step.kind !== "apply") return [];
+    const n = (id: string) => step.renaming[id] ?? id;
+    return step.proof.objects.flatMap((o): Internal[] => {
+      const id = n(o.id);
+      if (own.has(id) || o.kind === "call") return [];
+      const base = { id, introducedAt: at, label: step.names[o.id] ?? o.id };
+      switch (o.kind) {
+        case "point":
+        case "result":
+          return [{ ...base, kind: "result", call: "", of: o.id }];
+        case "meet":
+          return [{ ...base, kind: "meet", on: [n(o.on[0]), n(o.on[1])], choose: o.choose.map((c) => renameChoice(c, n)) }];
+        case "end":
+          return [{ ...base, kind: "end", line: n(o.line) }];
+        case "segment":
+          return [{ ...base, kind: "segment", ends: [n(o.ends[0]), n(o.ends[1])], overlay: o.overlay }];
+        case "extension":
+          return [{ ...base, kind: "extension", from: n(o.from), through: n(o.through) }];
+        case "circle":
+          return [{ ...base, kind: "circle", center: n(o.center), through: n(o.through) }];
+        case "triangle":
+          return [{ ...base, kind: "triangle", vertices: o.vertices.map(n) as [string, string, string] }];
+      }
+    });
+  });
+}
+
+/** Letters for points, as Euclid uses them (no I or J); names for circles. */
+const LETTERS = [..."ABCDEFGHKLMNOPQRSTUVWXYZ"];
+const GREEK = [..."αβγδεζηθκλμνξοπρστυφχψω"];
+
+/**
+ * How a called proof's objects are named here: what it shares with this proof by this proof's
+ * names, and what it builds inside by its own, unless that clashes with a name used here; then by
+ * the next free letter. Lines and triangles are named by their points.
+ */
+export function displayNames(step: Extract<Step, { kind: "apply" }>, objects: GeoObject[]): Record<string, string> {
+  const own = new Set(objects.map((o) => o.id));
+  const names: Record<string, string> = {};
+  const inside = (o: GeoObject) => !own.has(step.renaming[o.id] ?? "") && o.kind !== "call";
+  const points = step.proof.objects.filter((o) => isPoint(o));
+  const circles = step.proof.objects.filter((o) => o.kind === "circle");
+  for (const o of step.proof.objects) if (!inside(o)) names[o.id] = step.renaming[o.id];
+  const taken = new Set([...objects.filter((o) => isPoint(o) || o.kind === "circle").map((o) => o.id)]);
+  const pick = (list: GeoObject[], pool: string[]) => {
+    const wanting = list.filter(inside);
+    // Their own letter where it is free; the next free one otherwise.
+    for (const o of wanting) if (!taken.has(o.id)) taken.add((names[o.id] = o.id));
+    for (const o of wanting) if (!names[o.id]) taken.add((names[o.id] = pool.find((l) => !taken.has(l)) ?? o.id));
+  };
+  pick(points, LETTERS);
+  pick(circles, GREEK);
+  for (const o of step.proof.objects) {
+    if (names[o.id] || !inside(o)) continue;
+    names[o.id] = [...o.id].map((ch) => names[ch] ?? ch).join("");
+  }
+  return names;
+}
 
 /** Whether a point lies on a circle: the point it is drawn through, or a point where it meets something. */
 export const liesOn = (objects: GeoObject[], point: string, circle: Circle): boolean =>
@@ -215,7 +277,16 @@ export interface PlacedEqual {
   equalTo: string;
 }
 
-export type Conclusion = Equilateral | PlacedEqual;
+/** "From AB the greater, AE has been cut off equal to CF the less." */
+export interface CutOff {
+  kind: "cutOff";
+  segment: string;
+  /** The line it is cut off from. */
+  from: string;
+  equalTo: string;
+}
+
+export type Conclusion = Equilateral | PlacedEqual | CutOff;
 
 export type Step =
   | { kind: "given"; objects: string[]; justification: Justification }
@@ -234,8 +305,10 @@ export type Step =
       kind: "apply";
       /** The proposition reused as this one step. */
       proof: ProofModel;
-      /** Its object ids → ids in this proof. */
+      /** Its object ids → ids in this proof (what it builds inside: "I.2/γ"). */
       renaming: Record<string, string>;
+      /** Its object ids → how they are named here (see displayNames), once the proof is complete. */
+      names: Record<string, string>;
       objects: string[];
       justification: Justification;
     };
@@ -281,6 +354,7 @@ export function conclusionSegments(model: ProofModel): string[] {
   const segmentBetween = (a: string, b: string) =>
     model.objects.find((o) => o.kind === "segment" && o.ends.includes(a) && o.ends.includes(b))?.id;
   if (c.kind === "placedEqual") return [c.segment, c.equalTo];
+  if (c.kind === "cutOff") return [c.segment, c.from, c.equalTo];
   const [a, b, v] = c.vertices;
   return [segmentBetween(a, b), segmentBetween(b, v), segmentBetween(v, a)].filter((x): x is string => !!x);
 }
