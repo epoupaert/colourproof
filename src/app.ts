@@ -6,6 +6,8 @@ import { conclusionSegments, evaluate, type ProofModel, type Scene } from "./mod
 import { dragHint, eyebrow, prose, type ProseStep, type Reused, type Run } from "./prose";
 import { REFERENCES, UNSTATED, type Reference } from "./references";
 import { WORDINGS, type WordingId } from "./wordings";
+import { renderContents } from "./contents";
+import { markFinished } from "./progress";
 
 /**
  * Which wording the proof is written in: the one in the address (?wording=modern), else the one
@@ -489,6 +491,8 @@ function mount(model: ProofModel, kept?: Kept): Mounted {
   // Escape puts away what is on top: a reason's slip, then a sheet. The arrow keys step through
   // the proof on top.
   const onKey = (e: KeyboardEvent) => {
+    // The contents is open over the page: its keys are its own.
+    if (contents.open) return;
     if (e.key === "Escape") {
       if (state.layer?.card != null) set({ layer: { ...state.layer, card: null } });
       else if (!state.layer && state.card !== null) set({ card: null });
@@ -811,6 +815,8 @@ function mount(model: ProofModel, kept?: Kept): Mounted {
   const mentionNodes = () => document.querySelectorAll<HTMLElement>(".layout .mention");
 
   function update() {
+    // Reaching the conclusion of this proposition (not of one opened over it) finishes it.
+    if (state.step === END) markFinished(model.id);
     const scene = evaluate(model, state.free);
     const focus = state.hover ?? state.step;
     const stuck = clash(scene);
@@ -902,28 +908,26 @@ function mount(model: ProofModel, kept?: Kept): Mounted {
 
 const byHash = () => PROOFS.find((p) => `#${p.id}` === location.hash) ?? PROOFS[0];
 
-const switcher = el("switcher");
-const links = PROOFS.map((p) => {
-  const a = h("a", "seg-item");
-  a.href = `#${p.id}`;
-  a.append(p.id, " ", h("span", "seg-sub", p.title));
-  switcher.append(a);
-  return { a, id: p.id };
-});
-
 let current: Mounted | null = null;
 
 function show(kept?: Kept) {
-  const model = byHash();
   current?.destroy();
-  current = mount(model, kept);
-  for (const { a, id } of links) {
-    const on = id === model.id;
-    a.classList.toggle("is-on", on);
-    if (on) a.setAttribute("aria-current", "page");
-    else a.removeAttribute("aria-current");
-  }
+  current = mount(byHash(), kept);
 }
+
+// The contents: Book I, opened from the header. Drawn afresh each time, with the progress as it is.
+const contents = el<HTMLDialogElement>("contents");
+const openContents = el("open-contents");
+openContents.addEventListener("click", () => {
+  renderContents(contents, PROOFS, byHash().id);
+  contents.showModal();
+  openContents.setAttribute("aria-expanded", "true");
+  // Start where the reader is: on the proposition on the page.
+  (contents.querySelector<HTMLElement>(".tile.is-current") ?? contents.querySelector<HTMLElement>(".contents-close"))?.focus();
+});
+contents.addEventListener("close", () => openContents.setAttribute("aria-expanded", "false"));
+// A click on the backdrop, outside the page of contents, closes it.
+contents.addEventListener("click", (e) => e.target === contents && contents.close());
 
 // The statement is the first stop. It speaks of the givens and of what is sought: hovering or
 // focusing it shows them.
