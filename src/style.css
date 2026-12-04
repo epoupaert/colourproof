@@ -297,12 +297,6 @@ body {
   font-size: 16px;
   letter-spacing: 0.14em;
 }
-.footnote {
-  margin: 0;
-  font-size: 13px;
-  line-height: 1.5;
-  color: var(--muted);
-}
 .proof-end.is-future { opacity: 0.42; }
 .conclusion {
   padding: 10px 14px;

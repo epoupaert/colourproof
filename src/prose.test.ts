@@ -20,10 +20,9 @@ describe("written proof of I.1", () => {
 
   it("labels each step with its justification", () => {
     expect(p.steps.map((s) => s.chip.label)).toEqual([
-      "Given", "Post. 3", "Post. 3", "Unstated*", "Post. 1", "Def. 15", "Def. 15", "C.N. 1",
+      "Given", "Post. 3", "Post. 3", "Unstated", "Post. 1", "Def. 15", "Def. 15", "C.N. 1",
     ]);
     expect(p.steps[3].chip.unstated).toBe(true);
-    expect(p.footnotes).toEqual(["* Euclid takes this for granted; it rests on continuity."]);
   });
 
   it("ends with the conclusion", () => {
@@ -70,13 +69,12 @@ describe("written proof of I.2", async () => {
     expect(plain(p.conclusion)).toBe("Therefore at the given point A the straight line AL is placed equal to BC.");
   });
 
-  it("labels the steps, links the reused one, and shares one footnote for continuity", () => {
+  it("labels the steps and links the reused one", () => {
     expect(p.steps.map((s) => s.chip.label)).toEqual([
-      "Given", "Post. 1", "I.1", "Post. 2", "Post. 3", "Unstated*", "Post. 3", "Unstated*",
+      "Given", "Post. 1", "I.1", "Post. 2", "Post. 3", "Unstated", "Post. 3", "Unstated",
       "Def. 15", "Def. 15", "C.N. 3", "C.N. 1",
     ]);
     expect(p.steps[2].chip.link).toBe("I.1");
-    expect(p.footnotes).toEqual(["* Euclid takes this for granted; it rests on continuity."]);
   });
 
   it("unfolds the reused step into I.1's steps, with I.2's names", () => {
@@ -94,7 +92,7 @@ describe("written proof of I.2", async () => {
       "Things equal to the same thing are equal to one another, so DA = DB.",
     ]);
     expect(subs.map((s) => s.chip.label)).toEqual([
-      "Given", "Post. 3", "Post. 3", "Unstated*", "Post. 1", "Def. 15", "Def. 15", "C.N. 1",
+      "Given", "Post. 3", "Post. 3", "Unstated", "Post. 1", "Def. 15", "Def. 15", "C.N. 1",
     ]);
     // Mentions point at I.2's objects: I.1's circles are I.2's helpers.
     const refs = subs[3].runs.flatMap((r) => ("ref" in r ? [r.ref] : []));

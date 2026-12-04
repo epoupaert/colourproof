@@ -27,7 +27,6 @@ export interface Reused {
 export interface Prose {
   steps: ProseStep[];
   conclusion: Run[];
-  footnotes: string[];
 }
 
 /** Statements of the references used when a claim gives no reason of its own. */
@@ -35,25 +34,11 @@ const STATEMENTS: Record<string, string> = {
   "C.N. 1": "Things equal to the same thing are equal to one another",
 };
 
-/** Footnotes shared by a proof and the propositions it reuses: one per distinct reason. */
-class Footnotes {
-  private reasons: string[] = [];
-  mark(reason: string): string {
-    if (!this.reasons.includes(reason)) this.reasons.push(reason);
-    return "*".repeat(this.reasons.indexOf(reason) + 1);
-  }
-  get texts(): string[] {
-    return this.reasons.map((r, i) => `${"*".repeat(i + 1)} Euclid takes this for granted; it rests on ${r}.`);
-  }
-}
-
 export function prose(model: ProofModel): Prose {
-  const notes = new Footnotes();
-  const { steps, conclusion } = write(model, notes);
-  return { steps, conclusion, footnotes: notes.texts };
+  return write(model);
 }
 
-function write(model: ProofModel, notes: Footnotes): { steps: ProseStep[]; conclusion: Run[] } {
+function write(model: ProofModel): { steps: ProseStep[]; conclusion: Run[] } {
   const tone = tones(model);
   const byId = new Map(model.objects.map((o) => [o.id, o]));
 
@@ -169,7 +154,7 @@ function write(model: ProofModel, notes: Footnotes): { steps: ProseStep[]; concl
       // In the reused proof's own colours (α blue, DA as its radius), as it is drawn when opened.
       return label !== id ? { ref: id, tone: r.tone, label } : { ref: id, tone: r.tone };
     };
-    const own = write(step.proof, notes);
+    const own = write(step.proof);
     return {
       id: step.proof.id,
       title: step.proof.title,
@@ -189,7 +174,8 @@ function write(model: ProofModel, notes: Footnotes): { steps: ProseStep[]; concl
           ? { label: j.ref, unstated: false, link: j.ref }
           : { label: j.ref, unstated: false, ref: j.ref };
       case "unstated":
-        return { label: "Unstated" + notes.mark(j.reason), unstated: true, reason: j.reason };
+        // What it rests on is shown on the chip's slip.
+        return { label: "Unstated", unstated: true, reason: j.reason };
     }
   };
 

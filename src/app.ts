@@ -443,7 +443,6 @@ function mount(model: ProofModel): Mounted {
     open: openLayer,
     card: toggleCard,
   });
-  for (const f of written.footnotes) root.end.append(h("p", "footnote", f));
 
   // ---- Framing: after a drag, never during one ----------------------------------------
   // While a point moves, the frame stays put (what is under the finger stays under it). Once the
@@ -578,7 +577,6 @@ function mount(model: ProofModel): Mounted {
       hover: (n) => state.layer && set({ layer: { ...state.layer, hover: n } }),
       card: toggleCard,
     });
-    for (const f of written.footnotes) sub.end.append(h("p", "footnote", f));
     const own = h("a", "layer-own", `Open ${r.id} on its own`);
     own.href = `#${r.id}`;
     sub.end.append(own);
