@@ -301,3 +301,49 @@ Two changes to the written proof, both making the text itself a way into the fig
 
 - The conclusion ("*AL* is placed equal to *BC*") has no sign to point at; its button lights it instead.
 - No way back from the figure: hovering a tick mark doesn't find its claim (small targets; set aside).
+
+# Learnings from the page round: the statement first, Byrne's page, one line of instructions
+
+Three changes to how the page reads and is used, each from the reader's point of view rather
+than the proof's.
+
+## What changed
+
+- **The statement is the first stop.** The page opens on it, before step 1, with only the givens
+  drawn: the question before the answer, as in Euclid. Clicking it comes back to it; a sheet opens
+  on its own statement too.
+- **The player bar is gone.** Its pips, arrows and step count repeated the written proof, which is
+  now the only way to navigate: click a step, or press ← →. Reset moved into the figure's corner,
+  shown once a point has moved; on narrow screens, where the text is out of sight below the figure,
+  a small ‹ › pair sits in the figure. Play was dropped.
+- **The arrow keys keep the focus with the highlight.** When a stop has the keyboard focus, the
+  arrows step from it and the focus moves along. This also fixed a bug: a focused step held its
+  preview in the figure while the text moved on.
+- **The figure is drawn on the page, as in Byrne.** No card, frame or dot grid: one warm paper,
+  Byrne's flat red, yellow and blue, black ink, slightly heavier lines. The proof is in Caslon,
+  with red step numbers and a large red initial opening the statement.
+- **How to use the page is said once, in one place.** One italic line under the figure: drag the
+  points, step with the arrows. Each sentence fades once the reader has done it, and stays gone on
+  later visits; the draggable points pulse twice on a first visit. The sheet says only what is new
+  there: both figures follow.
+
+## What this taught us
+
+- **Two ways to do the same thing is one too many.** The player and the clickable proof competed;
+  removing the player made the proof itself the interface, which is the point of the app.
+- **The dot grid said the wrong thing.** It read as coordinates; Euclid has none. The plainest
+  surface was also the most faithful one.
+- **Spend boldness in one place.** The red initial carries the page's character; everything else
+  stayed quiet (and the instruction line lost its pill for the same reason).
+- **Instructions are for learning, then in the way.** Saying them where the action is, and removing
+  them once done, keeps the page quiet for a returning reader. An affordance (the pulse) says more
+  than a sentence.
+- **Keyboard support needs to be visible and coherent.** Unseen keys don't exist for most readers;
+  a focus ring left behind by the highlight is worse than no keys at all.
+
+## Still rough
+
+- The 900 px switch and real phones are still untested (the window wouldn't shrink).
+- Once learned, the instructions are gone for good: there is no way to see them again.
+- On the sheet, the page's own caption shows faintly through it, under the sheet's.
+- No paper grain yet (to try on screen); letters in the figure still cross nearby curves at times.
