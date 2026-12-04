@@ -7,13 +7,23 @@ import type { Vec } from "./geometry";
 /** What a proof takes, what it gives back, and what it establishes, in its own names. */
 export interface Capabilities {
   /** Its givens: points, and segments by their ends. */
-  takes: ({ kind: "point"; id: string } | { kind: "segment"; id: string; ends: [string, string] })[];
+  takes: (
+    | { kind: "point"; id: string }
+    | { kind: "segment"; id: string; ends: [string, string] }
+    | { kind: "angle"; id: string; vertex: string; arms: [string, string] }
+  )[];
   /** Its given points, the ones a caller binds. */
   inputs: string[];
   /** What it concludes: the kind, and the objects that state it (a triangle and its sides…). */
   gives: { kind: ProofModel["conclusion"]["kind"]; points: string[]; objects: string[] };
   /** The equalities its conclusion establishes. */
   facts: Equality[];
+  /**
+   * What it leaves open for a caller to choose: a point it gives back that may lie on either side
+   * of a given line (I.1's C, where the circles cut one another, above or below AB). Standing
+   * alone it takes the one on the left of `line`, in that direction.
+   */
+  open: { point: string; side: { line: [string, string] } }[];
 }
 
 export interface Registered {
@@ -55,6 +65,7 @@ function capabilitiesOf(proof: ProofModel): Capabilities {
     const o = byId.get(id)!;
     if (o.kind === "segment") return { kind: "segment", id, ends: o.ends };
     if (o.kind === "point") return { kind: "point", id };
+    if (o.kind === "angle") return { kind: "angle", id, vertex: o.vertex, arms: o.arms };
     throw new Error(`${proof.id}: cannot take a ${o.kind}`);
   });
   const inputs = proof.objects.filter((o) => o.kind === "point").map((o) => o.id);
@@ -72,10 +83,26 @@ function capabilitiesOf(proof: ProofModel): Capabilities {
       { kind: "eq", left: ab, right: av },
       { kind: "eq", left: ab, right: bv },
     ];
+  } else if (c.kind === "bisectedAngle") {
+    // It gives back a point on the bisecting line (I.9's F); a caller draws its own line through it.
+    const by = byId.get(c.by) as Extract<GeoObject, { kind: "segment" }>;
+    gives = { kind: c.kind, points: by.ends.filter((x) => !inputs.includes(x)), objects: [] };
+    facts = [{ kind: "eq", left: c.halves[0], right: c.halves[1] }];
+  } else if (c.kind === "bisectedLine") {
+    gives = { kind: c.kind, points: [c.at], objects: [] };
+    facts = [{ kind: "eq", left: c.halves[0], right: c.halves[1] }];
   } else {
     const placed = byId.get(c.segment) as Extract<GeoObject, { kind: "segment" }>;
     gives = { kind: c.kind, points: placed.ends.filter((x) => !inputs.includes(x)), objects: [c.segment] };
     facts = [{ kind: "eq", left: c.segment, right: c.equalTo }];
   }
-  return { takes, inputs, gives, facts };
+  // A point given back whose one choice is a side of a given line: the side is open.
+  const given = takes.flatMap((t) => (t.kind === "segment" ? [t.ends] : []));
+  const open = gives.points.flatMap((id) => {
+    const o = byId.get(id);
+    if (o?.kind !== "meet" || o.choose.length !== 1 || o.choose[0].kind !== "leftOf") return [];
+    const { from, to } = o.choose[0];
+    return given.some((e) => e.includes(from) && e.includes(to)) ? [{ point: id, side: { line: [from, to] as [string, string] } }] : [];
+  });
+  return { takes, inputs, gives, facts, open };
 }

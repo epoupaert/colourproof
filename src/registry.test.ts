@@ -14,6 +14,8 @@ describe("registry", () => {
       { kind: "eq", left: "AB", right: "CA" },
       { kind: "eq", left: "AB", right: "CB" },
     ]);
+    // Where the circles cut one another, above or below AB: a caller may choose.
+    expect(c.open).toEqual([{ point: "C", side: { line: ["A", "B"] } }]);
   });
 
   it("works out what I.2 takes and gives", () => {
@@ -21,6 +23,7 @@ describe("registry", () => {
     expect(c.takes.map((t) => t.id)).toEqual(["A", "BC"]);
     expect(c.gives).toEqual({ kind: "placedEqual", points: ["L"], objects: ["AL"] });
     expect(c.facts).toEqual([{ kind: "eq", left: "AL", right: "BC" }]);
+    expect(c.open).toEqual([]);
   });
 
   it("calls a recipe on given positions", () => {

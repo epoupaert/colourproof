@@ -1,13 +1,14 @@
 // The written proof, generated from the model, in a wording (see wordings.ts).
 
 import { tones, type Tone } from "./figure";
-import type { Extension, Justification, ProofModel, Step } from "./model";
+import { isFree, OUTSIDE, type Extension, type Justification, type ProofModel, type Step } from "./model";
 import { euclid, type Kit, type Wording } from "./wordings";
 
 /** A piece of text: plain, or a mention of a figure object (shown in its colour). */
 /** `label` is how the object is written here when it differs from its id (BA for the segment AB). */
 /** `eq`: an equals sign, and the two things it says are equal. */
-export type Run = { text: string; eq?: [string, string] } | { ref: string; tone: Tone; label?: string };
+/** `points`: the text is made of point names (a triangle, DAF), renamed with them. */
+export type Run = { text: string; eq?: [string, string]; points?: boolean } | { ref: string; tone: Tone; label?: string };
 
 export interface ProseStep {
   runs: Run[];
@@ -53,6 +54,7 @@ function write(model: ProofModel, wording: Wording): { steps: ProseStep[]; concl
     [...byId.values()].find(
       (o) => o.kind === "segment" && ((o.ends[0] === a && o.ends[1] === b) || (o.ends[0] === b && o.ends[1] === a)),
     )?.id ?? a + b;
+  const side = (id: string, label?: string): Run[] => (byId.get(id)?.kind === "angle" ? wording.angle(id, k) : [ref(id, label)]);
   const k: Kit = {
     model,
     byId,
@@ -62,10 +64,11 @@ function write(model: ProofModel, wording: Wording): { steps: ProseStep[]; concl
     refs: (ids) => list(ids.map((id) => [ref(id)])),
     distance: (a, b) => ref(segmentId(a, b), a + b),
     // Non-breaking spaces keep an equality on one line.
+    // Angles are named as the wording names them ("the angle DAF", "∠DAF").
     eq: (e, written) => [
-      ref(e.left, written?.[0]),
+      ...side(e.left, written?.[0]),
       { text: "\u00a0=\u00a0", eq: [e.left, e.right] },
-      ref(e.right, written?.[1]),
+      ...side(e.right, written?.[1]),
     ],
     endOf: (line) => model.objects.find((e) => e.kind === "end" && e.line === line)!.id,
   };
@@ -83,6 +86,7 @@ function write(model: ProofModel, wording: Wording): { steps: ProseStep[]; concl
       }
       case "let": {
         const o = byId.get(step.objects[0])!;
+        if (o.kind === "along") return wording.take(o, k);
         if (o.kind !== "meet") throw new Error(`No sentence for letting a ${o.kind}`);
         return wording.meet(o, k);
       }
@@ -98,14 +102,26 @@ function write(model: ProofModel, wording: Wording): { steps: ProseStep[]; concl
     if (step.kind !== "apply") return undefined;
     const n = (id: string) => step.renaming[id] ?? id;
     const rename = (r: Run): Run => {
+      if ("text" in r && r.points) return { ...r, text: r.text.replace(/[A-Z]/g, (p) => step.names[p] ?? p) };
       if ("text" in r) return r.eq ? { ...r, eq: [n(r.eq[0]), n(r.eq[1])] } : r;
+      // A point of this proof, named inside the call by a choice made here ("../A").
+      if (r.ref.startsWith(OUTSIDE)) return { ref: r.ref.slice(OUTSIDE.length), tone: tone.get(r.ref.slice(OUTSIDE.length)) ?? "ink" };
       const id = n(r.ref);
       // Keep how the reused proof writes it ("α", "BA"), with its names here (C → D, and inside the call D → H).
       const label = r.label ? r.label.replace(/[A-Z]/g, (p) => step.names[p] ?? p) : (step.names[r.ref] ?? id);
       // In the reused proof's own colours (α blue, DA as its radius), as it is drawn when opened.
       return label !== id ? { ref: id, tone: r.tone, label } : { ref: id, tone: r.tone };
     };
-    const own = write(step.proof, wording);
+    // Written with the choices this proof made for it (I.1's C away from A, not on the left).
+    const call = model.objects.find((o) => o.kind === "call" && o.proof === step.proof && step.objects.some((id) => {
+      const x = byId.get(id);
+      return x?.kind === "result" && x.call === o.id;
+    }));
+    const choose = call?.kind === "call" ? call.choose : undefined;
+    const asCalled = choose
+      ? { ...step.proof, objects: step.proof.objects.map((o) => (o.kind === "meet" && choose[o.id] ? { ...o, choose: choose[o.id] } : o)) }
+      : step.proof;
+    const own = write(asCalled, wording);
     return {
       id: step.proof.id,
       title: step.proof.title,
@@ -127,6 +143,8 @@ function write(model: ProofModel, wording: Wording): { steps: ProseStep[]; concl
       case "unstated":
         // What it rests on is shown on the chip's slip.
         return { label: "Unstated", unstated: true, reason: j.reason };
+      case "atRandom":
+        return { label: "Any point", unstated: false };
     }
   };
 
@@ -153,7 +171,7 @@ export function eyebrow(model: ProofModel): string {
 
 /** "Drag A or B …", "Drag A, B or C …": the free points, which the reader can move. */
 export function dragHint(model: ProofModel): string {
-  const free = model.objects.filter((o) => o.kind === "point").map((o) => o.id);
+  const free = model.objects.filter(isFree).map((o) => o.id).sort();
   const names = free.length > 1 ? `${free.slice(0, -1).join(", ")} or ${free[free.length - 1]}` : free[0];
   return `Drag ${names} to reshape the figure.`;
 }

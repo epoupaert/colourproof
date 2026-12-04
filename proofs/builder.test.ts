@@ -105,14 +105,19 @@ describe("grounds of claims", () => {
 });
 
 describe("layout and conclusions", () => {
-  it("places the points first, and only the given ones", () => {
+  it("places the points first, and only the ones the proof uses", () => {
     expect(() => proof("t", { title: "test" }).given(segment("A", "B"))).toThrow(/place the points first/);
     expect(() => proof("t", { title: "test" }).layout({ A: [0, 0] }).given(segment("A", "B"))).toThrow(
       /no position for point B/,
     );
+    // A point taken at random is placed too, so the check waits for the end.
     expect(() =>
-      proof("t", { title: "test" }).layout({ A: [0, 0], B: [1, 0], Z: [2, 0] }).given(segment("A", "B")),
-    ).toThrow(/Z is not given/);
+      proof("t", { title: "test" })
+        .layout({ A: [0, 0], B: [100, 0], C: [150, 50], Z: [2, 0] })
+        .given([point("A"), segment("B", "C")])
+        .construct(segment("A", "D").from("A").equals("BC"), by(I2))
+        .concludes(segment("A", "D").from("A").equals("BC")),
+    ).toThrow(/Z is not in the proof/);
   });
 
   it("says what a conclusion is missing", () => {

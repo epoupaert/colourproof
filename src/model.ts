@@ -1,6 +1,6 @@
 // The proof as plain data, and the evaluation of its figure from the free points.
 
-import { add, circleCircle, circleLine, dist, isLeftOf, scale, sub, type Vec } from "./geometry";
+import { add, circleCircle, circleLine, cross, dist, isLeftOf, lineLine, scale, sub, type Vec } from "./geometry";
 
 // ---- Objects ---------------------------------------------------------------
 
@@ -29,6 +29,21 @@ export interface Segment extends Base {
   /** Named by a claim but never drawn by a construction (e.g. BG in I.2): drawn over the figure. */
   overlay?: boolean;
 }
+/**
+ * A point taken anywhere on a line ("let a point D be taken at random on AB"): where it lies along
+ * the line, from its first end (0) to its other (1). The reader can slide it along.
+ */
+export interface AlongPoint extends Base {
+  kind: "along";
+  line: string;
+  t: number;
+}
+/** An angle, named by a point on each arm and its vertex in the middle ("BAC": vertex A). */
+export interface Angle extends Base {
+  kind: "angle";
+  vertex: string;
+  arms: [string, string];
+}
 /** A straight line produced beyond a point (Post. 2): from → through, and on past it. */
 export interface Extension extends Base {
   kind: "extension";
@@ -50,6 +65,12 @@ export interface Call extends Base {
   proof: ProofModel;
   /** Its given points → points here. */
   inputs: Record<string, string>;
+  /**
+   * Which meeting points the caller needs, where the called proof leaves it open (Euclid's "a
+   * point where they cut one another"): its points' choices, replaced. In them, "../A" is the
+   * caller's point A (I.9 asks for I.1's C away from its own A).
+   */
+  choose?: Record<string, Choice[]>;
 }
 /** A point a call gives back (I.1's C, named D here). */
 export interface CallPoint extends Base {
@@ -70,18 +91,23 @@ export interface Triangle extends Base {
 
 export type GeoObject =
   | FreePoint
+  | AlongPoint
   | MeetPoint
   | Segment
   | Extension
   | LineEnd
   | Circle
   | Triangle
+  | Angle
   | Call
   | CallPoint;
 
 /** Objects that are points in the figure. */
 export const isPoint = (o: GeoObject): boolean =>
-  o.kind === "point" || o.kind === "meet" || o.kind === "end" || o.kind === "result";
+  o.kind === "point" || o.kind === "along" || o.kind === "meet" || o.kind === "end" || o.kind === "result";
+
+/** Points the reader can move: the given ones, and those taken anywhere on a line. */
+export const isFree = (o: GeoObject): boolean => o.kind === "point" || o.kind === "along";
 
 /** An object a called proposition builds inside (I.2's circle γ inside I.3), as the figure draws it. */
 export type Internal = GeoObject & {
@@ -105,6 +131,7 @@ export function callInternals(model: Pick<ProofModel, "objects" | "steps">): Int
       const base = { id, introducedAt: at, label: step.names[o.id] ?? o.id };
       switch (o.kind) {
         case "point":
+        case "along":
         case "result":
           return [{ ...base, kind: "result", call: "", of: o.id }];
         case "meet":
@@ -119,6 +146,8 @@ export function callInternals(model: Pick<ProofModel, "objects" | "steps">): Int
           return [{ ...base, kind: "circle", center: n(o.center), through: n(o.through) }];
         case "triangle":
           return [{ ...base, kind: "triangle", vertices: o.vertices.map(n) as [string, string, string] }];
+        case "angle":
+          return [{ ...base, kind: "angle", vertex: n(o.vertex), arms: [n(o.arms[0]), n(o.arms[1])] }];
       }
     });
   });
@@ -171,7 +200,9 @@ export type Choice =
   /** On the line, past this point (in the line's own direction). */
   | { kind: "beyond"; point: string }
   /** Not this point: the other meeting point. */
-  | { kind: "otherThan"; point: string };
+  | { kind: "otherThan"; point: string }
+  /** On the other side of the line from → to than this point. */
+  | { kind: "awayFrom"; point: string; from: string; to: string };
 
 /** A straight line through a, in direction u (unit). */
 export interface Line {
@@ -209,6 +240,11 @@ export const CHOICES: { [K in Choice["kind"]]: ChoiceRule<K> } = {
     keeps: (q, c, at) => dist(q, at(c.point)) > 1e-6,
     rename: (c, n) => ({ ...c, point: n(c.point) }),
   },
+  awayFrom: {
+    points: (c) => [c.point, c.from, c.to],
+    keeps: (q, c, at) => cross(at(c.from), at(c.to), q) * cross(at(c.from), at(c.to), at(c.point)) < 0,
+    rename: (c, n) => ({ ...c, point: n(c.point), from: n(c.from), to: n(c.to) }),
+  },
 };
 
 const rule = (c: Choice) => CHOICES[c.kind] as unknown as ChoiceRule<Choice["kind"]>;
@@ -222,22 +258,38 @@ export function meetingPoints(s1: Shape | null | undefined, s2: Shape | null | u
     (s.kind === "segment" || s.kind === "ray") && dist(s.a, s.b) > 1e-9 ? { a: s.a, u: scale(sub(s.b, s.a), 1 / dist(s.a, s.b)) } : null;
   if (!s1 || !s2) return null;
   if (s1.kind === "circle" && s2.kind === "circle") return { points: circleCircle(s1.c, s1.r, s2.c, s2.r) };
+  if (s1.kind !== "circle" && s2.kind !== "circle") {
+    // Two straight lines, taken as far as they go: where they cross, if they are not parallel.
+    const [l1, l2] = [asLine(s1), asLine(s2)];
+    if (!l1 || !l2) return null;
+    const p = lineLine(l1.a, l1.u, l2.a, l2.u);
+    return { points: p ? [p] : [] };
+  }
   const [c, l] = s1.kind === "circle" ? [s1, s2] : [s2, s1];
   const line = c.kind === "circle" ? asLine(l) : null;
   if (c.kind !== "circle" || !line) return null;
   return { points: circleLine(c.c, c.r, line.a, line.u).map((t) => add(line.a, scale(line.u, t))), line };
 }
 
-/** The meeting points a point's choices leave, in a scene being built. */
-export function chosen(o: MeetPoint, scene: Scene): Vec[] | null {
+/** The caller's points, seen from inside a call ("../A"). */
+export type Outside = (id: string) => Vec | null;
+export const OUTSIDE = "../";
+
+/** The meeting points a point's choices leave, in a scene being built (inside a call: `outside`). */
+export function chosen(o: MeetPoint, scene: Scene, outside: Outside = () => null): Vec[] | null {
   const m = meetingPoints(scene.get(o.on[0]), scene.get(o.on[1]));
   if (!m) return null;
-  const at = (id: string) => {
+  const find = (id: string): Vec | null => {
+    if (id.startsWith(OUTSIDE)) return outside(id.slice(OUTSIDE.length));
     const s = scene.get(id);
-    if (s?.kind !== "point") throw new Error(`no point ${id}`);
-    return s.p;
+    return s?.kind === "point" ? s.p : null;
   };
-  if (o.choose.some((c) => choicePoints(c).some((p) => scene.get(p)?.kind !== "point"))) return null;
+  const at = (id: string) => {
+    const p = find(id);
+    if (!p) throw new Error(`no point ${id}`);
+    return p;
+  };
+  if (o.choose.some((c) => choicePoints(c).some((p) => !find(p)))) return null;
   return m.points.filter((q) => o.choose.every((c) => rule(c).keeps(q, c as never, at, m.line)));
 }
 
@@ -246,11 +298,13 @@ export function chosen(o: MeetPoint, scene: Scene): Vec[] | null {
 export type Justification =
   | { kind: "given" }
   | { kind: "by"; ref: string }
-  | { kind: "unstated"; reason: string };
+  | { kind: "unstated"; reason: string }
+  /** A point taken anywhere: Euclid's "at random". */
+  | { kind: "atRandom" };
 
 export interface Equality {
   kind: "eq";
-  /** Segment ids. */
+  /** Segment or angle ids. */
   left: string;
   right: string;
 }
@@ -262,7 +316,12 @@ export interface Equality {
  */
 export type Grounds =
   | { kind: "radii"; circle: string; center: string }
-  | { kind: "equalities"; facts: Equality[] };
+  | { kind: "equalities"; facts: Equality[] }
+  /**
+   * Two triangles with a vertex each (I.4, I.8): the two sides about it, and either the angle
+   * between them (I.4) or the base (I.8). A side equal to itself is common to both triangles.
+   */
+  | { kind: "triangles"; triangles: [string, string]; sides: [Equality, Equality]; angle?: Equality; base?: Equality };
 
 export interface Equilateral {
   kind: "equilateral";
@@ -286,7 +345,25 @@ export interface CutOff {
   equalTo: string;
 }
 
-export type Conclusion = Equilateral | PlacedEqual | CutOff;
+/** "The angle BAC has been bisected by the straight line AF." */
+export interface BisectedAngle {
+  kind: "bisectedAngle";
+  angle: string;
+  by: string;
+  /** The two angles shown equal, which make up the whole. */
+  halves: [string, string];
+}
+
+/** "The straight line AB has been bisected at D." */
+export interface BisectedLine {
+  kind: "bisectedLine";
+  segment: string;
+  at: string;
+  /** The two parts shown equal. */
+  halves: [string, string];
+}
+
+export type Conclusion = Equilateral | PlacedEqual | CutOff | BisectedAngle | BisectedLine;
 
 export type Step =
   | { kind: "given"; objects: string[]; justification: Justification }
@@ -341,7 +418,7 @@ export function equalityGroups(model: ProofModel): string[][] {
   }
   const groups = new Map<string, string[]>();
   for (const o of model.objects) {
-    if (o.kind !== "segment" || !parent.has(o.id) && ![...parent.values()].includes(o.id)) continue;
+    if ((o.kind !== "segment" && o.kind !== "angle") || (!parent.has(o.id) && ![...parent.values()].includes(o.id))) continue;
     const root = find(o.id);
     groups.set(root, [...(groups.get(root) ?? []), o.id]);
   }
@@ -355,6 +432,8 @@ export function conclusionSegments(model: ProofModel): string[] {
     model.objects.find((o) => o.kind === "segment" && o.ends.includes(a) && o.ends.includes(b))?.id;
   if (c.kind === "placedEqual") return [c.segment, c.equalTo];
   if (c.kind === "cutOff") return [c.segment, c.from, c.equalTo];
+  if (c.kind === "bisectedAngle") return [c.by];
+  if (c.kind === "bisectedLine") return [c.segment, ...c.halves];
   const [a, b, v] = c.vertices;
   return [segmentBetween(a, b), segmentBetween(b, v), segmentBetween(v, a)].filter((x): x is string => !!x);
 }
@@ -366,6 +445,8 @@ export type Shape =
   | { kind: "segment"; a: Vec; b: Vec }
   | { kind: "circle"; c: Vec; r: number }
   | { kind: "triangle"; pts: [Vec, Vec, Vec] }
+  /** An angle: its vertex, and a point on each arm. */
+  | { kind: "angle"; v: Vec; a: Vec; b: Vec }
   /** A produced line: from a through b, drawn up to end. */
   | { kind: "ray"; a: Vec; b: Vec; end: Vec };
 
@@ -377,9 +458,15 @@ export type Scene = Map<string, Shape | null>;
 
 /**
  * Compute every object's shape from the positions of the free points.
- * Free points missing from `free` keep their initial position.
+ * Free points missing from `free` keep their initial position. For a point taken on a line, `free`
+ * holds where it is along the line: t in x (see `placeAlong`).
  */
-export function evaluate(model: Pick<ProofModel, "objects">, free: Record<string, Vec> = {}): Scene {
+export function evaluate(
+  model: Pick<ProofModel, "objects">,
+  free: Record<string, Vec> = {},
+  /** Called: the caller's choices among its meeting points, and the caller's points they name. */
+  call?: { choose?: Record<string, Choice[]>; outside: Outside },
+): Scene {
   const scene: Scene = new Map();
   const pt = (id: string): Vec | null => {
     const s = scene.get(id);
@@ -404,8 +491,20 @@ export function evaluate(model: Pick<ProofModel, "objects">, free: Record<string
         break;
       }
       case "meet": {
-        const left = chosen(o, scene);
+        const choose = call?.choose?.[o.id];
+        const left = chosen(choose ? { ...o, choose } : o, scene, call?.outside);
         scene.set(o.id, left?.length ? { kind: "point", p: left[0] } : null);
+        break;
+      }
+      case "along": {
+        const l = scene.get(o.line);
+        const t = free[o.id]?.x ?? o.t;
+        scene.set(o.id, l?.kind === "segment" ? { kind: "point", p: add(l.a, scale(sub(l.b, l.a), t)) } : null);
+        break;
+      }
+      case "angle": {
+        const [v, a, b] = [o.vertex, ...o.arms].map(pt);
+        scene.set(o.id, v && a && b ? { kind: "angle", v, a, b } : null);
         break;
       }
       case "triangle": {
@@ -429,7 +528,7 @@ export function evaluate(model: Pick<ProofModel, "objects">, free: Record<string
           free[theirs] = p;
         }
         if (Object.keys(free).length !== Object.keys(o.inputs).length) break;
-        for (const [id, shape] of evaluate(o.proof, free)) scene.set(`${o.id}/${id}`, shape);
+        for (const [id, shape] of evaluate(o.proof, free, { choose: o.choose, outside: pt })) scene.set(`${o.id}/${id}`, shape);
         break;
       }
       case "result":
@@ -457,3 +556,29 @@ export function evaluate(model: Pick<ProofModel, "objects">, free: Record<string
   }
   return scene;
 }
+
+/**
+ * Where a point taken on a line goes when dragged to p: the nearest place on its line, kept a
+ * little way from the ends, as `evaluate` reads it from `free` (t in x).
+ */
+export function placeAlong(o: AlongPoint, scene: Scene, p: Vec): Vec {
+  const l = scene.get(o.line);
+  if (l?.kind !== "segment") return { x: o.t, y: 0 };
+  const ab = sub(l.b, l.a);
+  const len2 = Math.max(ab.x * ab.x + ab.y * ab.y, 1e-9);
+  const t = ((p.x - l.a.x) * ab.x + (p.y - l.a.y) * ab.y) / len2;
+  return { x: Math.min(Math.max(t, 0.06), 0.94), y: 0 };
+}
+
+/**
+ * Whether two angles (as drawn) are the same angle under different names: one vertex, and arms that run the
+ * same way from it (BAF and DAF, when D lies on AB). Seen on a figure, as Euclid's reader sees it.
+ */
+export function sameAngle(x: Shape | null | undefined, y: Shape | null | undefined): boolean {
+  if (x?.kind !== "angle" || y?.kind !== "angle" || dist(x.v, y.v) > 1e-6) return false;
+  const dir = (p: Vec, v: Vec) => Math.atan2(p.y - v.y, p.x - v.x);
+  const same = (p: number, q: number) => Math.abs(Math.atan2(Math.sin(p - q), Math.cos(p - q))) < 1e-6;
+  const [x1, x2, y1, y2] = [dir(x.a, x.v), dir(x.b, x.v), dir(y.a, y.v), dir(y.b, y.v)];
+  return (same(x1, y1) && same(x2, y2)) || (same(x1, y2) && same(x2, y1));
+}
+

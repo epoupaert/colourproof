@@ -25,8 +25,6 @@ export const BOOK_I = {
     6: "Equal angles, equal sides",
     7: "Only one triangle on a base",
     8: "Three sides equal",
-    9: "Bisect an angle",
-    10: "Bisect a line",
     11: "Raise a perpendicular",
     12: "Drop a perpendicular",
     13: "Angles on a straight line",

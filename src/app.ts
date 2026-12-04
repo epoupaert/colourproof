@@ -2,7 +2,7 @@ import "./style.css";
 import { PROOFS } from "../proofs";
 import { createFigure, frameFor, HOME, sameCamera, tones, VIEW, type Box, type Camera, type Tone, type View } from "./figure";
 import { dist, type Vec } from "./geometry";
-import { conclusionSegments, evaluate, type ProofModel, type Scene } from "./model";
+import { conclusionSegments, evaluate, isFree, placeAlong, type ProofModel, type Scene } from "./model";
 import { dragHint, eyebrow, prose, type ProseStep, type Reused, type Run } from "./prose";
 import { REFERENCES, UNSTATED, type Reference } from "./references";
 import { WORDINGS, type WordingId } from "./wordings";
@@ -139,6 +139,8 @@ function claimedBy(model: ProofModel): Set<string> {
     const tri = model.objects.find((o) => o.kind === "triangle" && c.vertices.every((v) => o.id.includes(v)));
     if (tri) ids.add(tri.id);
   } else if (c.kind === "placedEqual") ids.add(c.point);
+  else if (c.kind === "bisectedAngle") [c.angle, ...c.halves].forEach((id) => ids.add(id));
+  else if (c.kind === "bisectedLine") ids.add(c.at);
   return ids;
 }
 
@@ -163,6 +165,10 @@ function spokenOf(model: ProofModel, n: number, runs: Run[]): Set<string> {
   const ids = new Set([...refsOf(runs), ...step.objects]);
   if (step.kind === "claim" && step.grounds?.kind === "equalities") {
     for (const f of step.grounds.facts) ids.add(f.left).add(f.right);
+  }
+  if (step.kind === "claim" && step.grounds?.kind === "triangles") {
+    const g = step.grounds;
+    for (const f of [...g.sides, g.angle, g.base]) if (f) ids.add(f.left).add(f.right);
   }
   return ids;
 }
@@ -377,7 +383,12 @@ function mount(model: ProofModel, kept?: Kept): Mounted {
     drag: string[];
     givens: string[];
   }
-  const freeIds = new Set(model.objects.filter((o) => o.kind === "point").map((o) => o.id));
+  const freeIds = new Set(model.objects.filter(isFree).map((o) => o.id));
+  /** Where a dragged point goes: anywhere for a given point; along its line for one taken on a line. */
+  const dragged = (id: string, p: { x: number; y: number }) => {
+    const o = model.objects.find((x) => x.id === id);
+    return o?.kind === "along" ? placeAlong(o, evaluate(model, state.free), p) : p;
+  };
   const layers = new Map<number, Layer>();
   model.steps.forEach((s, at) => {
     const reused = written.steps[at].reused;
@@ -677,7 +688,7 @@ function mount(model: ProofModel, kept?: Kept): Mounted {
     const figure = createFigure(
       figureEl,
       model,
-      (id, p) => set({ free: { ...state.free, [id]: p } }),
+      (id, p) => set({ free: { ...state.free, [id]: dragged(id, p) } }),
       (id) => set({ pointed: id ? { ids: [id], from: "figure" } : null }),
       (dragging) => {
         onDragState(dragging);
@@ -800,7 +811,7 @@ function mount(model: ProofModel, kept?: Kept): Mounted {
   const figure = createFigure(
     el("figure"),
     model,
-    (id, p) => set({ free: { ...state.free, [id]: p } }),
+    (id, p) => set({ free: { ...state.free, [id]: dragged(id, p) } }),
     (id) => set({ pointed: id ? { ids: [id], from: "figure" } : null }),
     (dragging) => {
       onDragState(dragging);

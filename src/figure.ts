@@ -1,7 +1,7 @@
 // SVG rendering of a proof's figure, with dragging of the free points.
 
 import { add, dist, scale, sub, vec, type Vec } from "./geometry";
-import { callInternals, equalityGroups, liesOn, type Circle, type GeoObject, type ProofModel, type Scene, type Segment } from "./model";
+import { callInternals, equalityGroups, isFree, liesOn, type Circle, type GeoObject, type ProofModel, type Scene, type Segment, type Shape } from "./model";
 
 export const VIEW = { width: 800, height: 600, margin: 30 };
 
@@ -9,6 +9,8 @@ export const VIEW = { width: 800, height: 600, margin: 30 };
 export type Tone = "alpha" | "beta" | "ink" | "fill";
 
 const CIRCLE_TONES: Tone[] = ["alpha", "beta"];
+/** Angles shown equal share a colour, as in Byrne; an angle equal to no other is blue. */
+const ANGLE_TONES: Tone[] = ["beta", "alpha"];
 const NS = "http://www.w3.org/2000/svg";
 
 function svg<K extends keyof SVGElementTagNameMap>(
@@ -53,6 +55,19 @@ export function tones(model: ProofModel): Map<string, Tone> {
     const colour = group.map((id) => result.get(id)).find((t) => t && t !== "ink");
     if (colour) for (const id of group) if (radiusOfNone.has(id)) result.set(id, colour);
   }
+  // Angles: those claimed equal, or compared equal in two triangles (I.4), take one colour a pair.
+  const angles = new Set(model.objects.filter((o) => o.kind === "angle").map((o) => o.id));
+  const pairs = model.steps.flatMap((s) =>
+    s.kind !== "claim" ? [] : [s.claim, ...(s.grounds?.kind === "triangles" && s.grounds.angle ? [s.grounds.angle] : [])],
+  );
+  let next = 0;
+  for (const p of pairs) {
+    if (!angles.has(p.left) || !angles.has(p.right) || result.has(p.left)) continue;
+    const t = ANGLE_TONES[next++ % ANGLE_TONES.length];
+    result.set(p.left, t).set(p.right, t);
+  }
+  for (const id of angles) if (!result.has(id)) result.set(id, "alpha");
+  for (const h of callInternals(model)) if (h.kind === "angle") result.set(h.id, "alpha");
   return result;
 }
 
@@ -178,6 +193,7 @@ export function createFigure(
   // Layers, back to front.
   const layer = (name: string) => svg("g", { class: `layer-${name}` }, root);
   const fills = layer("fills");
+  const wedges = layer("angles");
   const lines = layer("lines");
   const overlays = layer("overlays");
   const segs = layer("segments");
@@ -221,6 +237,14 @@ export function createFigure(
     const shape = svg("polygon", { class: `fig-fill fill-${tone.get(o.id)}` }, fills);
     parts.set(o.id, { object: o.id, introducedAt: o.introducedAt, inside: inside.has(o.id), shape, hit: hitArea("polygon", o.id, hitFills) });
   }
+  // Angles, as Byrne draws them: a coloured wedge at the vertex.
+  for (const o of byKind("angle")) {
+    const shape = svg("path", { class: `fig-angle fill-${tone.get(o.id)}` }, wedges);
+    const hit = svg("path", { class: "fig-hit is-area" }, hitFills);
+    hit.addEventListener("pointerenter", (e) => !dragging && e.pointerType === "mouse" && onHover(o.id));
+    hit.addEventListener("pointerleave", () => !dragging && onHover(null));
+    parts.set(o.id, { object: o.id, introducedAt: o.introducedAt, inside: inside.has(o.id), shape, hit });
+  }
   // A called proposition's circles: drawn when it is opened (on the page, a call is one step).
   for (const o of internals) {
     if (o.kind !== "circle") continue;
@@ -251,13 +275,13 @@ export function createFigure(
   model.steps.forEach((step, i) => {
     if (step.kind !== "claim") return;
     for (const id of step.objects) {
-      if (parts.has(`tick:${id}`)) continue;
+      if (parts.has(`tick:${id}`) || !model.objects.some((o) => o.id === id && o.kind === "segment")) continue;
       const shape = svg("line", { class: "fig-tick stroke-ink" }, lines);
       parts.set(`tick:${id}`, { object: id, introducedAt: i, shape });
     }
   });
   for (const o of all) {
-    if (o.kind === "point") {
+    if (isFree(o) && !inside.has(o.id)) {
       const halo = svg("circle", { class: "fig-halo", r: 15 }, points);
       const shape = svg("circle", { class: "fig-point is-free", r: 6.5 }, points);
       const handle = svg("circle", { class: "fig-handle", r: 24 }, handles);
@@ -336,6 +360,7 @@ export function createFigure(
       else if (sh.kind === "segment") out.set(id, { ...sh, a: T(sh.a), b: T(sh.b) });
       else if (sh.kind === "ray") out.set(id, { ...sh, a: T(sh.a), b: T(sh.b), end: T(sh.end) });
       else if (sh.kind === "circle") out.set(id, { ...sh, c: T(sh.c), r: sh.r * camera.s });
+      else if (sh.kind === "angle") out.set(id, { ...sh, v: T(sh.v), a: T(sh.a), b: T(sh.b) });
       else out.set(id, { ...sh, pts: sh.pts.map(T) as typeof sh.pts });
     }
     return out;
@@ -360,6 +385,7 @@ export function createFigure(
       else if (sh.kind === "segment") (add2(sh.a), add2(sh.b));
       else if (sh.kind === "ray") (add2(sh.a), add2(sh.end));
       else if (sh.kind === "circle") add2(sh.c, sh.r);
+      else if (sh.kind === "angle") add2(sh.v);
       else sh.pts.forEach((p) => add2(p));
     }
     box = xs.length ? { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) } : null;
@@ -520,8 +546,36 @@ export function createFigure(
           for (const node of [part.shape, part.hit])
             if (node) place(node, { points: s.pts.map((p) => `${p.x},${p.y}`).join(" ") });
           break;
+        case "angle":
+          for (const node of [part.shape, part.hit]) if (node) place(node, { d: wedge(s, wedgeRadius(part.object, s, scene, view)) });
+          break;
       }
     }
+  }
+
+  /**
+   * A wedge's radius: the same for every angle, and larger for an angle drawn around others at its
+   * vertex (BAC around its halves), so the whole shows as a band outside them.
+   */
+  function wedgeRadius(id: string, s: Extract<Shape, { kind: "angle" }>, scene: Scene, view: View): number {
+    const span = (x: typeof s) => {
+      const a1 = Math.atan2(x.a.y - x.v.y, x.a.x - x.v.x);
+      const a2 = Math.atan2(x.b.y - x.v.y, x.b.x - x.v.x);
+      return { a1, d: Math.atan2(Math.sin(a2 - a1), Math.cos(a2 - a1)) };
+    };
+    const outer = span(s);
+    const within = (x: number) => {
+      const t = Math.atan2(Math.sin(x - outer.a1), Math.cos(x - outer.a1));
+      return outer.d > 0 ? t >= -1e-6 && t <= outer.d + 1e-6 : t <= 1e-6 && t >= outer.d - 1e-6;
+    };
+    let inner = 0;
+    for (const [key, part] of parts) {
+      const o = scene.get(part.object);
+      if (part.object === id || o?.kind !== "angle" || dist(o.v, s.v) > 1e-6 || !isVisible(key, part, view)) continue;
+      const sp = span(o);
+      if (Math.abs(sp.d) < Math.abs(outer.d) - 1e-6 && within(sp.a1) && within(sp.a1 + sp.d)) inner++;
+    }
+    return 46 + 20 * Math.min(inner, 1);
   }
 
   return {
@@ -532,4 +586,15 @@ export function createFigure(
     },
     bounds: () => box,
   };
+}
+
+/** The path of an angle's wedge: from the vertex, out along one arm, round to the other. */
+function wedge(s: { v: Vec; a: Vec; b: Vec }, radius: number): string {
+  // Never past the shorter arm.
+  const r = Math.min(radius, dist(s.v, s.a) * 0.8, dist(s.v, s.b) * 0.8);
+  const arm = (p: Vec) => add(s.v, scale(sub(p, s.v), r / Math.max(dist(s.v, p), 1e-6)));
+  const [p, q] = [arm(s.a), arm(s.b)];
+  // The angle is less than two right angles: sweep the short way round.
+  const sweep = (s.a.x - s.v.x) * (s.b.y - s.v.y) - (s.a.y - s.v.y) * (s.b.x - s.v.x) > 0 ? 1 : 0;
+  return `M ${s.v.x} ${s.v.y} L ${p.x} ${p.y} A ${r} ${r} 0 0 ${sweep} ${q.x} ${q.y} Z`;
 }

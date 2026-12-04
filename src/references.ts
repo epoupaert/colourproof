@@ -43,6 +43,23 @@ const references = {
     name: "Common notion 3",
     text: "If equals be subtracted from equals, the remainders are equal.",
   },
+  // Propositions cited before they are built here: what they state, until they can be opened.
+  "I.4": {
+    name: "Proposition 4",
+    text:
+      "If two triangles have the two sides equal to two sides respectively, and have the angles contained " +
+      "by the equal straight lines equal, they will also have the base equal to the base, the triangle will " +
+      "be equal to the triangle, and the remaining angles will be equal to the remaining angles respectively, " +
+      "namely those which the equal sides subtend.",
+    gloss: "Side, angle, side: two sides and the angle between them fix the rest of a triangle.",
+  },
+  "I.8": {
+    name: "Proposition 8",
+    text:
+      "If two triangles have the two sides equal to two sides respectively, and have also the base equal " +
+      "to the base, they will also have the angles equal which are contained by the equal straight lines.",
+    gloss: "Side, side, side: three sides fix a triangle's angles.",
+  },
 } satisfies Record<string, Reference>;
 
 /** The references a proof can cite: "Post. 3", "Def. 15", "C.N. 1"… */

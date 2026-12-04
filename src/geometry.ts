@@ -59,3 +59,11 @@ export function circleLine(c: Vec, r: number, o: Vec, u: Vec): number[] {
   const s = Math.sqrt(disc);
   return [-b - s, -b + s];
 }
+
+/** Where two lines cross (each through a point, with a direction); null when they are parallel. */
+export function lineLine(a: Vec, u: Vec, b: Vec, w: Vec): Vec | null {
+  const det = u.x * w.y - u.y * w.x;
+  if (Math.abs(det) < EPS) return null;
+  const t = ((b.x - a.x) * w.y - (b.y - a.y) * w.x) / det;
+  return add(a, scale(u, t));
+}

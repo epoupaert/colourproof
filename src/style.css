@@ -165,6 +165,8 @@ body {
 .bg-ink { background: var(--ink); }
 
 .fig-fill { opacity: 0.55; }
+/* Byrne's angles: flat wedges of colour at the vertex. */
+.fig-angle { opacity: 0.9; }
 /* Byrne's lines are flat and weighty. */
 .fig-circle { fill: none; stroke-width: 2.4; }
 .fig-segment { stroke-width: 3.5; stroke-linecap: round; }
@@ -352,6 +354,9 @@ a.next:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 .is-dim { opacity: 0.22; }
 .fig-fill { transition: opacity 0.5s; }
 .fig-fill.is-dim { opacity: 0.12; }
+.fig-angle { transition: opacity 0.4s; }
+.fig-angle.is-dim { opacity: 0.18; }
+.layer-angles > .is-lit { stroke: var(--ink); stroke-width: 1.5; }
 .fig-halo.is-dim { opacity: 0.04; }
 .fig-circle.is-lit { stroke-width: 3.6; }
 .fig-segment.is-lit { stroke-width: 5.5; }
