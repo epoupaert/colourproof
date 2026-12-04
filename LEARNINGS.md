@@ -347,3 +347,49 @@ than the proof's.
 - Once learned, the instructions are gone for good: there is no way to see them again.
 - On the sheet, the page's own caption shows faintly through it, under the sheet's.
 - No paper grain yet (to try on screen); letters in the figure still cross nearby curves at times.
+
+# Learnings from the language round: the proof described once, worded by a style
+
+A critical look at the language of `proofs/I.1.ts` and `I.2.ts` found three vocabularies mixed
+(Euclid's, maths, code), meaning kept in unchecked strings, and names that said the wrong thing.
+The answer was to separate the mathematics from its wording, in three steps.
+
+## What changed
+
+- **The model.** One kind of meeting point, whose candidates are filtered by choices from a table
+  (`leftOf`, `beyond`, `otherThan`; any other through `.where(...)`); the builder checks on the
+  author's figure that exactly one point is left. `.above("AB")` became `.leftOf("AB")`, what it
+  always did. Names work in either order (*CA* = *AC*, *DF* = *FD*), the text keeps the author's.
+  `because:` strings are gone: each claim's grounds are found and checked from its reason (radii of
+  one circle, both equal to the same thing, equals taken from equals), including what a reused
+  proposition concludes.
+- **The API, in modern terms.** Typed reasons, `by(Post[3])`, `by(CN[1])`, `by(I1)`,
+  `assumed("continuity")`; `.layout({...})` before `.given(...)`; fluent conclusions,
+  `.concludes(segment("A", "L").from("A").equals("BC"))`; a reused triangle no longer repeats what
+  it stands on; titles as instructions.
+- **Wordings.** `src/wordings.ts` turns steps, statements and conclusions into sentences. Euclid's
+  is Heath's English, as before (I.2's statement has its "(as an extremity)" back); the modern one
+  says the same in today's terms. Statements left the proof files. `?wording=modern` for now.
+
+## What this taught us
+
+- **Describe the mathematics once; word it many ways.** Once the proof files held no English, a
+  second wording was a table of templates, and Byrne's signs can be a third.
+- **English in the model was a bug waiting.** "Since DL = DG and DA = DB" was never checked;
+  found and checked grounds turned it into something the builder refuses when wrong, and made the
+  "=" hover come from the model instead of a regular expression.
+- **No repeated information.** Every repeat (`.on("AB")` beside the triangle's vertices, `.as("DF")`
+  beside `.to("F")`, "A is the centre of α" beside the circle) is a place to disagree; inferring
+  it is both shorter and safer.
+- **A disambiguator is a filter.** Treating choices as entries of one table leaves room for
+  the ones Book I will need, each with one rule: keep choosing the same point while dragging.
+- **Check at the line that is wrong.** Putting `.layout` first, against the sketch, keeps each
+  error at the step that causes it; positions are layout, but the checks need them early.
+- **Names should say what the code does, not what one drawing shows** (`above` was "left of").
+
+## Still rough
+
+- No switch on the page yet; reason chips read "Post. 3" in the modern wording too.
+- No Byrne wording yet; Euclid's statements exist only for I.1 and I.2 (others fall back to one
+  in his manner).
+- Two lines meeting isn't supported; only an equilateral triangle can be reused.
