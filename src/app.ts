@@ -122,6 +122,7 @@ function stepList(steps: ProseStep[], conclusionRuns: Run[], list: HTMLOListElem
     const text = h("span", "step-text");
     runsTo(text, step.runs);
     button.append(h("span", "num", String(n + 1)), text);
+    button.dataset.stop = String(n);
     button.addEventListener("click", () => ops.go(n));
     button.addEventListener("focus", () => ops.hover(n));
     button.addEventListener("blur", () => ops.hover(null));
@@ -172,6 +173,7 @@ function stepList(steps: ProseStep[], conclusionRuns: Run[], list: HTMLOListElem
   const end = h("div", "proof-end");
   const conclusion = h("button", "conclusion");
   conclusion.type = "button";
+  conclusion.dataset.stop = String(steps.length);
   runsTo(conclusion, conclusionRuns);
   conclusion.append(" ", h("span", "qef", "Q.E.F."));
   conclusion.addEventListener("click", () => ops.go(steps.length));
@@ -355,11 +357,24 @@ function mount(model: ProofModel): Mounted {
     }
   };
   const goTo = moveTo;
-  /** One stop on or back, from the keyboard or the figure's arrows; the stop is brought into view. */
+  /**
+   * One stop on or back, from the keyboard or the figure's arrows; the stop is brought into view.
+   * If the keyboard focus was on a stop, it follows, so the highlight and the focus stay together.
+   */
   const stepBy = (d: number) => {
-    moveTo(track().step + d);
     const text = state.layer ? sheets.get(state.layer.at)!.proofHost : aside;
-    text.querySelector(".is-active")?.scrollIntoView({ block: "nearest", behavior: reduceMotion.matches ? "auto" : "smooth" });
+    const stops = ".statement, .step-main, .conclusion";
+    const was = document.activeElement;
+    const hadFocus = was instanceof HTMLElement && text.contains(was) && was.matches(stops);
+    // From the stop that has the focus, if one has it; otherwise from the current one.
+    const from = hadFocus ? Number(was.dataset.stop ?? STATEMENT) : track().step;
+    moveTo(from + d);
+    const now = text.querySelector<HTMLElement>(
+      ".statement.is-active, .step.is-active .step-main, .proof-end.is-active .conclusion",
+    );
+    if (!now) return;
+    if (hadFocus) now.focus({ preventScroll: true });
+    now.scrollIntoView({ block: "nearest", behavior: reduceMotion.matches ? "auto" : "smooth" });
   };
 
   // Opening and closing. Opening adds a history entry, so the browser's Back closes the sheet.
@@ -545,6 +560,8 @@ function mount(model: ProofModel): Mounted {
     const title = h("button", "statement", r.statement);
     (title as HTMLButtonElement).type = "button";
     heading.append(title);
+    const keys = h("p", "keys-hint");
+    keys.innerHTML = "Use <kbd>←</kbd> <kbd>→</kbd> to step through the proof";
     title.addEventListener("click", () => goTo(STATEMENT));
     const onStatement = (on: boolean) => state.layer && set({ layer: { ...state.layer, hover: on ? STATEMENT : null } });
     title.addEventListener("pointerenter", (e) => e.pointerType === "mouse" && onStatement(true));
@@ -552,7 +569,7 @@ function mount(model: ProofModel): Mounted {
     title.addEventListener("focus", () => onStatement(true));
     title.addEventListener("blur", () => onStatement(false));
     const list = h("ol", "steps");
-    proofHost.append(crumbs, eyebrowEl, heading, list);
+    proofHost.append(crumbs, eyebrowEl, heading, keys, list);
     const sub = stepList(r.steps, r.conclusion, list, {
       go: goTo,
       hover: (n) => state.layer && set({ layer: { ...state.layer, hover: n } }),

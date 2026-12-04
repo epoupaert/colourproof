@@ -609,3 +609,20 @@ body {
   clip-path: inset(50%);
   white-space: nowrap;
 }
+
+/* The arrow keys step through the proof: said only where there is a keyboard and a mouse. */
+.keys-hint { display: none; margin: -2px 0 10px; font-size: 13px; color: var(--muted); }
+.keys-hint kbd {
+  display: inline-block;
+  min-width: 20px;
+  padding: 1px 5px;
+  border: 1px solid var(--line-strong);
+  border-bottom-width: 2px;
+  border-radius: 5px;
+  background: var(--surface);
+  /* Inter draws arrows small: a system face draws them at a readable size. */
+  font: 600 14px/1.2 system-ui, sans-serif;
+  text-align: center;
+  color: var(--ink);
+}
+@media (hover: hover) and (pointer: fine) { .keys-hint { display: block; } }
