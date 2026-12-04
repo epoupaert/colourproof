@@ -40,20 +40,16 @@ function h<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, tex
   return node;
 }
 
-// ---- How to use the page, said once ----------------------------------------------------
+// ---- How to use the page, said on each proposition -------------------------------------
 // One line under the figure says what can be done: drag the points, step with the arrow keys.
-// Each sentence goes once the reader has done it, and stays gone on later visits.
+// Each sentence goes once the reader has done it, and comes back on the next proposition.
 
-const LEARNED = "geo.learned";
-const learned = new Set<string>(
-  (() => {
-    try {
-      return JSON.parse(localStorage.getItem(LEARNED) ?? "[]") as string[];
-    } catch {
-      return [];
-    }
-  })(),
-);
+const learned = new Set<string>();
+try {
+  localStorage.removeItem("geo.learned"); // Kept forever before; now each proposition says it again.
+} catch {
+  // Private browsing.
+}
 /** Keys can be pressed only where there is a keyboard, which a fine pointer suggests. */
 const hasKeys = window.matchMedia("(hover: hover) and (pointer: fine)");
 
@@ -85,11 +81,6 @@ function renderCaptions() {
 function learn(what: string) {
   if (learned.has(what)) return;
   learned.add(what);
-  try {
-    localStorage.setItem(LEARNED, JSON.stringify([...learned]));
-  } catch {
-    // Private browsing: it is forgotten with the page.
-  }
   renderCaptions();
   document.querySelectorAll(`.is-inviting[data-invite="${what}"]`).forEach((n) => n.classList.remove("is-inviting"));
 }
@@ -345,6 +336,8 @@ interface Kept {
 
 /** Build the page for one proposition, where the reader was if `kept`. */
 function mount(model: ProofModel, kept?: Kept): Mounted {
+  // A new proposition says again how to use it; switching the wording is the same one.
+  if (!kept) learned.clear();
   const written = prose(model, WORDINGS[wording()]);
   const last = model.steps.length - 1;
   /** The stop after the last step: the conclusion, with what it claims standing out. */
