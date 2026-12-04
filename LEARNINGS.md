@@ -553,3 +553,49 @@ claims proved by comparing two triangles.
   "Unstated" chip, like the meeting circles.
 - I.4 and I.8 are cited before they are proved; the contents jump from I.3 to I.9.
 - A point slid near the end of its line stops a little short of it.
+
+# Learnings from I.4 and stated hypotheses: the first theorem
+
+I.4 is the first theorem: nothing is built, two triangles are compared. Euclid proves it by
+moving one onto the other. Then a reader found that I.3 could be dragged out of its own
+hypothesis.
+
+## What changed
+
+- **Givens held by conditions.** `given([triangle("A","B","C"), triangle("D","E","F")], eq("AB","DE"),
+  eq("AC","DF"), eq("BAC","EDF"))`: *E* lies at distance *AB* from *D* and turns about it; *F* is
+  placed by the other two conditions. The reader drags only what the conditions leave free.
+- **Superposition and coincidence.** `superpose` moves *ABC* onto *DEF*, and each `coincide` is
+  checked in Heath's order, each with its reason: *B* on *E* because *AB = DE*, and so on. C.N. 4
+  turns what coincides into equalities. In the figure a dashed copy of *ABC* glides onto *DEF*.
+- **Theorems read as theorems:** "Theorem" in the eyebrow, Q.E.D. at the end.
+- **Equal lines share a colour** even when no circle colours them, in the order the proof states
+  them: red, blue, then yellow for what is proved.
+- **Hypotheses are stated.** `greater("AB", "CF")` in I.3's givens is checked on the starting figure
+  and while dragging. A proposition passes its hypotheses on to whoever calls it, in the caller's
+  letters: I.9 needs *AC* greater than *AD*. When one breaks, the figure stops before the step
+  that needs it and says why.
+- **A cited proposition opens.** I.10's I.4 slip now links to the proof.
+
+## What this taught us
+
+- **A starting figure can hide a hypothesis.** "AB the greater" held in I.3 only because the
+  author drew it so. Dragging exposed it. Stating it fixed the page, and the proof file now
+  says what Euclid says.
+- **What a proposition needs travels with its capabilities,** like what it gives and what it
+  leaves open. A caller inherits it in its own names, and it surfaces where the reader is: I.9's
+  note blames I.3, used there.
+- **Angle and triangle names clash.** *ABC* is both; angles are now kept as "∠ABC" inside the
+  model, and proof files still write `eq("ABC", "DEF")`.
+- **Euclid's unstated steps deserve chips.** Moving a figure, and "two straight lines cannot
+  enclose a space", are assumed. Marking them "Unstated" is honest and invites curiosity.
+- **A generated layout needs stated hypotheses first.** Optimising the figure (no misleading
+  coincidences, robust choices, Byrne's look) only works once every hypothesis is a constraint
+  the optimiser can respect. This round made that possible for I.3 and I.9.
+
+## Still rough
+
+- The coincidence steps carry a "Given" chip, because the equality they rest on is given.
+- *DEF* is always oriented like *ABC*; a mirror image would need the triangle turned over.
+- I.4 is cited by I.10 for its statement, not drawn over it as a sheet.
+- The layout is still written by hand; the optimiser is the next candidate.
