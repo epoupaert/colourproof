@@ -204,67 +204,51 @@ function stepList(steps: ProseStep[], conclusionRuns: Run[], list: HTMLOListElem
   };
 }
 
-// ---- Players ---------------------------------------------------------------------
-// The page's player is in index.html; a sheet carries a copy. Parts are found by data-role.
+// ---- The figure's own controls -----------------------------------------------------
 
-interface PlayerEls {
-  prev: HTMLButtonElement;
-  play: HTMLButtonElement;
-  playLabel: HTMLElement;
-  next: HTMLButtonElement;
-  pips: HTMLElement;
-  count: HTMLElement;
+const ICON_PREV = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6" /></svg>`;
+const ICON_NEXT = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18l6-6-6-6" /></svg>`;
+const ICON_RESET = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7" /><path d="M3 4v5h5" /></svg>`;
+
+interface Controls {
   reset: HTMLButtonElement;
+  prev: HTMLButtonElement;
+  next: HTMLButtonElement;
+  label: HTMLElement;
+  remove(): void;
 }
 
-function playerIn(host: HTMLElement): PlayerEls {
-  const q = <T extends HTMLElement>(role: string) => host.querySelector<T>(`[data-role="${role}"]`)!;
-  return {
-    prev: q("prev"), play: q("play"), playLabel: q("play-label"), next: q("next"),
-    pips: q("pips"), count: q("step-count"), reset: q("reset"),
+/**
+ * Laid in a figure's corners: Reset, once a point has moved, and on narrow screens (where the text
+ * is below the figure, out of sight) a pair of arrows to step through the proof.
+ */
+function controlsIn(card: HTMLElement, ops: { reset(): void; step(d: number): void }): Controls {
+  const button = (cls: string, html: string, label?: string) => {
+    const b = h("button", cls);
+    b.type = "button";
+    b.innerHTML = html;
+    if (label) b.setAttribute("aria-label", label);
+    return b;
   };
+  const reset = button("fig-ctl fig-reset", `${ICON_RESET}<span>Reset figure</span>`);
+  reset.addEventListener("click", ops.reset);
+  const prev = button("fig-ctl", ICON_PREV, "Previous step");
+  const next = button("fig-ctl", ICON_NEXT, "Next step");
+  prev.addEventListener("click", () => ops.step(-1));
+  next.addEventListener("click", () => ops.step(1));
+  const label = h("span", "fig-steps-label");
+  const steps = h("div", "fig-steps");
+  steps.append(prev, label, next);
+  card.append(reset, steps);
+  return { reset, prev, next, label, remove: () => (reset.remove(), steps.remove()) };
 }
 
-/** Stops 0 … end, the last being the conclusion. `of`: the reused proposition, on a sheet. */
-function renderPlayerInto(
-  p: PlayerEls,
-  t: { step: number; end: number; playing: boolean; of: string },
-  go: (n: number) => void,
-) {
-  const of = t.of ? ` of ${t.of}` : "";
-  if (p.pips.childElementCount !== t.end + 1 || p.pips.dataset.of !== t.of) {
-    p.pips.dataset.of = t.of;
-    p.pips.replaceChildren(
-      ...Array.from({ length: t.end + 1 }, (_, n) => {
-        const b = h("button", n === t.end ? "pip pip-end" : "pip");
-        b.type = "button";
-        b.setAttribute("aria-label", n === t.end ? `Go to the conclusion${of}` : `Go to step ${n + 1}${of}`);
-        b.append(h("span", ""));
-        b.addEventListener("click", () => go(n));
-        return b;
-      }),
-    );
-  }
-  [...p.pips.children].forEach((b, n) => {
-    b.classList.toggle("is-on", n === t.step);
-    b.classList.toggle("is-done", n < t.step);
-  });
-  p.play.classList.toggle("is-playing", t.playing);
-  p.playLabel.textContent = t.playing ? "Pause" : "Play";
-  p.prev.disabled = t.step === 0;
-  p.next.disabled = t.step === t.end;
-  p.count.textContent = t.step === t.end ? `Conclusion${of}` : `Step ${t.step + 1} of ${t.end}${t.of ? ` in ${t.of}` : ""}`;
-}
-
-/** What the page's fixed controls (player buttons) act on: the proposition on screen. */
+/** What the page's fixed parts (the statement) act on: the proposition on screen. */
 interface Mounted {
-  prev(): void;
-  next(): void;
-  /** Put the free points back where the proof places them. */
-  reset(): void;
   /** The statement is hovered or focused: show what it speaks of. */
   showStatement(on: boolean): void;
-  togglePlay(): void;
+  /** Go back to the statement, the first stop. */
+  toStatement(): void;
   destroy(): void;
 }
 
@@ -277,7 +261,10 @@ function mount(model: ProofModel): Mounted {
 
   const claimed = claimedBy(model);
 
-  /** A hover value for the statement: its givens and what it asks for. */
+  /**
+   * The first stop, before step 1: the statement, with its givens drawn. Also a hover value: what
+   * the statement speaks of, over whatever is drawn.
+   */
   const STATEMENT = -1;
   const statementObjects = statementOf(model);
 
@@ -330,11 +317,10 @@ function mount(model: ProofModel): Mounted {
 
   const state = {
     free: {} as Record<string, Vec>,
-    /** The current step; the whole proof is shown at the start. */
-    step: last,
+    /** The current stop: the statement at the start, then each step, then the conclusion. */
+    step: STATEMENT,
     /** A step being hovered or focused in the text, which previews it. */
     hover: null as number | null,
-    playing: false,
     /** A reused proposition opened over this proof: at which step, and where the reader is in it. */
     layer: null as { at: number; step: number; hover: number | null; card: number | null } | null,
     /** A step whose reason is shown (its slip is open). */
@@ -342,32 +328,25 @@ function mount(model: ProofModel): Mounted {
     /** Objects pointed at: one by its name in the text or in the figure itself, two by an equals sign. */
     pointed: null as { ids: string[]; from: "text" | "figure" } | null,
   };
-  let timer: number | undefined;
 
   const set = (patch: Partial<typeof state>) => {
     Object.assign(state, patch);
     update();
   };
-  const stopPlaying = () => {
-    if (timer !== undefined) clearInterval(timer);
-    timer = undefined;
-    state.playing = false;
-  };
 
-  /** What the player steps through: this proof, or the one opened over it. */
+  /** What the reader steps through: this proof, or the one opened over it. */
   const track = () =>
     state.layer
       ? { step: state.layer.step, end: layers.get(state.layer.at)!.frames.length - 1 }
       : { step: state.step, end: END };
   const moveTo = (n: number) => {
-    const v = Math.min(Math.max(n, 0), track().end);
+    const v = Math.min(Math.max(n, STATEMENT), track().end);
     // Moving on puts the reason's slip away.
     if (state.layer) set({ layer: { ...state.layer, step: v, card: null } });
     else set({ step: v, card: null });
   };
   /** Show what a step's reason says, on that step; again to put it away. */
   const toggleCard = (n: number) => {
-    stopPlaying();
     if (state.layer) {
       const card = state.layer.card === n ? null : n;
       set({ layer: { ...state.layer, step: n, card } });
@@ -375,41 +354,24 @@ function mount(model: ProofModel): Mounted {
       set({ step: n, card: state.card === n ? null : n });
     }
   };
-  const goTo = (n: number) => {
-    stopPlaying();
-    moveTo(n);
-  };
-  const togglePlay = () => {
-    if (state.playing) {
-      stopPlaying();
-      update();
-      return;
-    }
-    // Start over when already at the conclusion.
-    const t = track();
-    state.playing = true;
-    moveTo(t.step >= t.end ? 0 : t.step + 1);
-    timer = window.setInterval(() => {
-      const now = track();
-      if (now.step >= now.end) {
-        stopPlaying();
-        update();
-      } else moveTo(now.step + 1);
-    }, 1300);
+  const goTo = moveTo;
+  /** One stop on or back, from the keyboard or the figure's arrows; the stop is brought into view. */
+  const stepBy = (d: number) => {
+    moveTo(track().step + d);
+    const text = state.layer ? sheets.get(state.layer.at)!.proofHost : aside;
+    text.querySelector(".is-active")?.scrollIntoView({ block: "nearest", behavior: reduceMotion.matches ? "auto" : "smooth" });
   };
 
   // Opening and closing. Opening adds a history entry, so the browser's Back closes the sheet.
   const openLayer = (at: number) => {
-    stopPlaying();
-    const L = layers.get(at)!;
     history.pushState({ sheet: at }, "");
-    set({ layer: { at, step: L.frames.length - 2, hover: null, card: null }, hover: null, pointed: null, card: null });
+    // Like a proposition on its own page, it starts from its statement.
+    set({ layer: { at, step: STATEMENT, hover: null, card: null }, hover: null, pointed: null, card: null });
     sheets.get(at)?.focusStart();
   };
   const finishClose = () => {
     if (!state.layer) return;
     const at = state.layer.at;
-    stopPlaying();
     set({ layer: null, pointed: null });
     root.chipOf(at)?.focus({ preventScroll: true });
   };
@@ -422,12 +384,20 @@ function mount(model: ProofModel): Mounted {
     if (state.layer && (history.state as { sheet?: number } | null)?.sheet === undefined) finishClose();
   };
   window.addEventListener("popstate", onPop);
-  // Escape puts away what is on top: a reason's slip, then a sheet.
+  // Escape puts away what is on top: a reason's slip, then a sheet. The arrow keys step through
+  // the proof on top.
   const onKey = (e: KeyboardEvent) => {
-    if (e.key !== "Escape") return;
-    if (state.layer?.card != null) set({ layer: { ...state.layer, card: null } });
-    else if (!state.layer && state.card !== null) set({ card: null });
-    else if (state.layer) closeLayer();
+    if (e.key === "Escape") {
+      if (state.layer?.card != null) set({ layer: { ...state.layer, card: null } });
+      else if (!state.layer && state.card !== null) set({ card: null });
+      else if (state.layer) closeLayer();
+      return;
+    }
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    if ((e.target as HTMLElement).closest?.("input, textarea, select, [contenteditable]")) return;
+    e.preventDefault();
+    stepBy(e.key === "ArrowRight" ? 1 : -1);
   };
   document.addEventListener("keydown", onKey);
 
@@ -516,9 +486,13 @@ function mount(model: ProofModel): Mounted {
     moveCamera(HOME);
   };
 
-  // ---- Players: this page's, and one on each sheet --------------------------------
+  // ---- Controls in the figure: this page's, and one set on each sheet ------------------
 
-  const basePlayer = playerIn(figureCol.querySelector<HTMLElement>(".player")!);
+  const baseControls = controlsIn(figureCol.querySelector<HTMLElement>(".figure-card")!, { reset, step: stepBy });
+  /** Where the reader is, for screen readers. */
+  const status = h("p", "sr-only");
+  status.setAttribute("aria-live", "polite");
+  document.body.append(status);
 
   // ---- Sheets: one per reused proposition ------------------------------------------
 
@@ -528,7 +502,8 @@ function mount(model: ProofModel): Mounted {
     proofHost: HTMLElement;
     figure: ReturnType<typeof createFigure>;
     notice: HTMLElement;
-    player: PlayerEls;
+    title: HTMLElement;
+    controls: Controls;
     render(cur: number, card: number | null): void;
     focusStart(): void;
   }
@@ -539,7 +514,7 @@ function mount(model: ProofModel): Mounted {
     sheet.hidden = true;
     sheet.setAttribute("aria-label", `${r.id}, opened from step ${at + 1} of ${model.id}`);
 
-    // Figure side: a card laid exactly over this page's figure, and a player under it.
+    // Figure side: a card laid exactly over this page's figure, with its own controls.
     const figureHost = h("div", "sheet-figure");
     const card = h("div", "figure-card is-sheet");
     const overlay = h("div", "figure-overlay");
@@ -549,14 +524,8 @@ function mount(model: ProofModel): Mounted {
     notice.setAttribute("role", "status");
     notice.hidden = true;
     card.append(overlay, figureEl, notice);
-    const playerEl = figureCol.querySelector<HTMLElement>(".player")!.cloneNode(true) as HTMLElement;
-    for (const node of [playerEl, ...playerEl.querySelectorAll<HTMLElement>("[id]")]) node.removeAttribute("id");
-    figureHost.append(card, playerEl);
-    const player = playerIn(playerEl);
-    player.prev.addEventListener("click", () => goTo(track().step - 1));
-    player.next.addEventListener("click", () => goTo(track().step + 1));
-    player.play.addEventListener("click", togglePlay);
-    player.reset.addEventListener("click", reset);
+    figureHost.append(card);
+    const controls = controlsIn(card, { reset, step: stepBy });
 
     // Text side: where it comes from, and the reused proof.
     const proofHost = h("div", "sheet-proof");
@@ -571,16 +540,19 @@ function mount(model: ProofModel): Mounted {
     close.addEventListener("click", closeLayer);
     crumbs.append(back, close);
     const eyebrowEl = h("span", "eyebrow", `${r.id}, used in step ${at + 1} of ${model.id}`);
-    const title = h("h2", "proof-title layer-title", r.statement);
-    // As on its own page: hovering or focusing the statement shows what it speaks of.
-    title.tabIndex = 0;
+    // As on its own page: the statement is the first stop, and hovering it shows what it speaks of.
+    const heading = h("h2", "proof-title");
+    const title = h("button", "statement", r.statement);
+    (title as HTMLButtonElement).type = "button";
+    heading.append(title);
+    title.addEventListener("click", () => goTo(STATEMENT));
     const onStatement = (on: boolean) => state.layer && set({ layer: { ...state.layer, hover: on ? STATEMENT : null } });
     title.addEventListener("pointerenter", (e) => e.pointerType === "mouse" && onStatement(true));
     title.addEventListener("pointerleave", () => onStatement(false));
     title.addEventListener("focus", () => onStatement(true));
     title.addEventListener("blur", () => onStatement(false));
     const list = h("ol", "steps");
-    proofHost.append(crumbs, eyebrowEl, title, list);
+    proofHost.append(crumbs, eyebrowEl, heading, list);
     const sub = stepList(r.steps, r.conclusion, list, {
       go: goTo,
       hover: (n) => state.layer && set({ layer: { ...state.layer, hover: n } }),
@@ -600,7 +572,7 @@ function mount(model: ProofModel): Mounted {
       onDragState,
     );
     sheets.set(at, {
-      sheet, figureHost, proofHost, figure, notice, player,
+      sheet, figureHost, proofHost, figure, notice, title, controls,
       render: sub.render,
       focusStart: () => back.focus({ preventScroll: true }),
     });
@@ -638,6 +610,8 @@ function mount(model: ProofModel): Mounted {
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
   const renderProof = () => {
     root.render(state.step, state.card);
+    el("proof-title").classList.toggle("is-active", state.step === STATEMENT);
+    el("proof-title").setAttribute("aria-current", state.step === STATEMENT ? "step" : "false");
     const open = state.layer !== null;
     document.body.classList.toggle("has-sheet", open);
     // The page underneath can't be reached while a sheet lies on it.
@@ -647,6 +621,8 @@ function mount(model: ProofModel): Mounted {
       const shown = state.layer?.at === at;
       if (shown) {
         S.render(state.layer!.step, state.layer!.card);
+        S.title.classList.toggle("is-active", state.layer!.step === STATEMENT);
+        S.title.setAttribute("aria-current", state.layer!.step === STATEMENT ? "step" : "false");
         if (S.sheet.hidden) {
           S.sheet.hidden = false;
           S.sheet.classList.remove("is-leaving");
@@ -671,13 +647,24 @@ function mount(model: ProofModel): Mounted {
     }
   };
 
-  const renderPlayer = () => {
-    renderPlayerInto(basePlayer, { step: state.step, end: END, playing: state.playing && !state.layer, of: "" }, goTo);
+  /** "Statement", "Step 3 of 12", "Conclusion": the stop, as the arrows and screen readers name it. */
+  const stopName = (step: number, end: number) =>
+    step === STATEMENT ? "Statement" : step === end ? "Conclusion" : `Step ${step + 1} of ${end}`;
+  const renderControls = () => {
+    const moved = Object.keys(state.free).length > 0;
+    const into = (c: Controls, step: number, end: number) => {
+      c.reset.hidden = !moved;
+      c.prev.disabled = step === STATEMENT;
+      c.next.disabled = step === end;
+      c.label.textContent = stopName(step, end);
+    };
+    into(baseControls, state.step, END);
     if (state.layer) {
       const L = layers.get(state.layer.at)!;
-      const S = sheets.get(state.layer.at)!;
-      renderPlayerInto(S.player, { step: state.layer.step, end: L.frames.length - 1, playing: state.playing, of: L.reused.id }, goTo);
-    }
+      const end = L.frames.length - 1;
+      into(sheets.get(state.layer.at)!.controls, state.layer.step, end);
+      status.textContent = `${stopName(state.layer.step, end)} of ${L.reused.id}`;
+    } else status.textContent = stopName(state.step, END);
   };
 
   // ---- When the figure can't be built --------------------------------------------
@@ -711,8 +698,9 @@ function mount(model: ProofModel): Mounted {
     const scene = evaluate(model, state.free);
     const focus = state.hover ?? state.step;
     const stuck = clash(scene);
-    // Hovering a later step previews it. When the figure can't be built, only what is given is drawn.
-    const reach = stuck ? 0 : Math.min(Math.max(state.step, state.hover ?? -1), last);
+    // Hovering a later step previews it. On the statement, and when the figure can't be built, only
+    // what is given is drawn.
+    const reach = stuck ? 0 : Math.min(Math.max(state.step, state.hover ?? -1, 0), last);
     const pointed = state.pointed;
     const fromText = pointed?.from === "text";
     const plusPointed = (ids: Iterable<string>) => new Set([...ids, ...(pointed?.ids ?? [])]);
@@ -746,7 +734,7 @@ function mount(model: ProofModel): Mounted {
       const lit = k === STATEMENT ? L.statement : L.frames[k].lit;
       S.figure.render(scene, {
         reach: last,
-        only: stuck ? new Set() : L.frames[Math.max(step, hover ?? -1)].visible,
+        only: stuck ? new Set() : L.frames[Math.max(step, hover ?? -1, 0)].visible,
         highlight: fromText ? new Set(pointed!.ids) : k === STATEMENT ? lit : plusPointed(lit),
         dim: hover !== null || k === L.frames.length - 1 || fromText || state.layer.card !== null,
         helpers: true,
@@ -763,20 +751,18 @@ function mount(model: ProofModel): Mounted {
     // What is pointed at: every place the text names it.
     for (const node of mentionNodes()) node.classList.toggle("is-pointed", !!pointed?.ids.includes(node.dataset.ref ?? ""));
     renderProof();
-    renderPlayer();
+    renderControls();
   }
 
   update();
 
   return {
-    prev: () => goTo(track().step - 1),
-    next: () => goTo(track().step + 1),
-    reset,
     showStatement: (on) => !state.layer && set({ hover: on ? STATEMENT : null }),
-    togglePlay,
+    toStatement: () => !state.layer && goTo(STATEMENT),
     destroy() {
-      stopPlaying();
       cancelFit();
+      baseControls.remove();
+      status.remove();
       onMention = () => {};
       document.removeEventListener("keydown", onKey);
       window.removeEventListener("popstate", onPop);
@@ -787,7 +773,7 @@ function mount(model: ProofModel): Mounted {
       aside.inert = false;
       layout.style.minHeight = "";
       document.body.classList.remove("has-sheet");
-      for (const id of ["figure", "steps", "pips"]) el(id).replaceChildren();
+      for (const id of ["figure", "steps"]) el(id).replaceChildren();
       el("notice").hidden = true;
       root.end.remove();
     },
@@ -822,13 +808,10 @@ function show() {
   }
 }
 
-el("prev").addEventListener("click", () => current?.prev());
-el("next").addEventListener("click", () => current?.next());
-el("play").addEventListener("click", () => current?.togglePlay());
-el("reset").addEventListener("click", () => current?.reset());
-// The statement speaks of the givens and of what is sought: hovering or focusing it shows them.
+// The statement is the first stop. It speaks of the givens and of what is sought: hovering or
+// focusing it shows them.
 const statement = el("proof-title");
-statement.tabIndex = 0;
+statement.addEventListener("click", () => current?.toStatement());
 statement.addEventListener("pointerenter", (e) => e.pointerType === "mouse" && current?.showStatement(true));
 statement.addEventListener("pointerleave", () => current?.showStatement(false));
 statement.addEventListener("focus", () => current?.showStatement(true));
