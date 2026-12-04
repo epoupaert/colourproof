@@ -298,6 +298,40 @@ body {
 }
 .conclusion:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 
+/* The way on, under the proof. */
+.next {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  margin: 18px 0 0;
+  padding: 12px 14px;
+  border-top: 1px solid var(--line);
+  color: inherit;
+  text-decoration: none;
+  font-family: var(--serif);
+  font-size: 16px;
+  line-height: 1.4;
+}
+.next-label { color: var(--beta); font-style: italic; }
+a.next { border-radius: 0 0 12px 12px; transition: background 0.15s; }
+a.next:hover { background: rgb(255 255 255 / 75%); }
+a.next:hover .next-title { text-decoration: underline; text-decoration-color: var(--beta); text-underline-offset: 3px; }
+a.next:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.next.is-to-come .next-title { color: var(--muted); }
+.next-book {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--alpha);
+  font: inherit;
+  font-size: 15px;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.next-book:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+
 .fig-ctl:focus-visible, .step-main:focus-visible, .chip-link:focus-visible, .crumb-back:focus-visible, .layer-close:focus-visible {
   outline: 2px solid var(--alpha);
   outline-offset: 2px;

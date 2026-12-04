@@ -7,6 +7,7 @@ import { dragHint, eyebrow, prose, type ProseStep, type Reused, type Run } from 
 import { REFERENCES, UNSTATED, type Reference } from "./references";
 import { WORDINGS, type WordingId } from "./wordings";
 import { renderContents } from "./contents";
+import { BOOK_I } from "./book";
 import { markFinished } from "./progress";
 
 /**
@@ -522,6 +523,12 @@ function mount(model: ProofModel, kept?: Kept): Mounted {
     card: toggleCard,
   });
 
+  // ---- What comes next ---------------------------------------------------------
+  // Under the proof, like the foot of a page in a book: the next proposition, always there. It is
+  // not part of the proof, so it is never dimmed as a step to come.
+  const next = nextOf(model);
+  if (next) root.end.after(next);
+
   // ---- Framing: after a drag, never during one ----------------------------------------
   // While a point moves, the frame stays put (what is under the finger stays under it). Once the
   // drag is over and has settled, the view moves once, smoothly, if the construction no longer
@@ -890,12 +897,37 @@ function mount(model: ProofModel, kept?: Kept): Mounted {
       for (const id of ["figure", "steps"]) el(id).replaceChildren();
       el("notice").hidden = true;
       root.end.remove();
+      next?.remove();
     },
   };
 }
 
 // ---- Switching between propositions -------------------------------------------------
 // The URL hash (#I.1, #I.2) says which proposition is on screen.
+
+/** The way on from a proposition's conclusion: the next one, or word that it is still to come. */
+function nextOf(model: ProofModel): HTMLElement | null {
+  const n = Number(model.id.split(".")[1]) + 1;
+  if (n > BOOK_I.count) return null;
+  const built = PROOFS.find((p) => p.id === `I.${n}`);
+  if (built) {
+    const a = h("a", "next");
+    a.href = `#${built.id}`;
+    a.append(h("span", "next-label", "Next"), h("span", "next-title", `Proposition ${n}: ${built.title}`));
+    return a;
+  }
+  const p = h("p", "next is-to-come");
+  const title = BOOK_I.toCome[n as keyof typeof BOOK_I.toCome];
+  const book = h("button", "next-book", "See all of Book I");
+  book.type = "button";
+  book.addEventListener("click", () => el("open-contents").click());
+  p.append(
+    h("span", "next-label", "Next"),
+    h("span", "next-title", `Proposition ${n}: ${title}, still to come.`),
+    book,
+  );
+  return p;
+}
 
 const byHash = () => PROOFS.find((p) => `#${p.id}` === location.hash) ?? PROOFS[0];
 
