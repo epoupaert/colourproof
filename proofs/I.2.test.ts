@@ -144,7 +144,7 @@ describe("I.2 figure", () => {
 
 describe("builder errors for the new steps", () => {
   const start = () =>
-    proof("t", "test", { title: "test" }).layout({ A: [0, 0], B: [1, 0], C: [2, 0] }).given([point("A"), segment("B", "C")]);
+    proof("t", { title: "test" }).layout({ A: [0, 0], B: [1, 0], C: [2, 0] }).given([point("A"), segment("B", "C")]);
 
   const joined = () => start().construct(segment("A", "B"), by(Post[1]));
 

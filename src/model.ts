@@ -214,7 +214,6 @@ export type Step =
 export interface ProofModel {
   /** "I.1": book and proposition number. */
   id: string;
-  statement: string;
   /** A few words naming the proposition, e.g. for the switcher. */
   title: string;
   /** In creation order, which is also a valid evaluation order. */

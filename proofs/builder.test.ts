@@ -8,7 +8,7 @@ import I2 from "./I.2";
 
 /** A on the left, B on the right: the two circles of I.1 meet above and below AB. */
 const twoCircles = () =>
-  proof("t", "test", { title: "test" })
+  proof("t", { title: "test" })
     .layout({ A: [0, 0], B: [100, 0] })
     .given(segment("A", "B"))
     .construct(circle("A").through("B").as("α"), by(Post[3]))
@@ -16,7 +16,7 @@ const twoCircles = () =>
 
 /** A line from A through B, produced to E, and a circle about B meeting it on both sides of B. */
 const lineAndCircle = () =>
-  proof("t", "test", { title: "test" })
+  proof("t", { title: "test" })
     .layout({ A: [0, 0], B: [100, 0], C: [100, 50] })
     .given([point("A"), segment("B", "C")])
     .construct(extend("A", "B").to("E"), by(Post[2]))
@@ -106,12 +106,12 @@ describe("grounds of claims", () => {
 
 describe("layout and conclusions", () => {
   it("places the points first, and only the given ones", () => {
-    expect(() => proof("t", "test", { title: "test" }).given(segment("A", "B"))).toThrow(/place the points first/);
-    expect(() => proof("t", "test", { title: "test" }).layout({ A: [0, 0] }).given(segment("A", "B"))).toThrow(
+    expect(() => proof("t", { title: "test" }).given(segment("A", "B"))).toThrow(/place the points first/);
+    expect(() => proof("t", { title: "test" }).layout({ A: [0, 0] }).given(segment("A", "B"))).toThrow(
       /no position for point B/,
     );
     expect(() =>
-      proof("t", "test", { title: "test" }).layout({ A: [0, 0], B: [1, 0], Z: [2, 0] }).given(segment("A", "B")),
+      proof("t", { title: "test" }).layout({ A: [0, 0], B: [1, 0], Z: [2, 0] }).given(segment("A", "B")),
     ).toThrow(/Z is not given/);
   });
 

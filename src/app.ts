@@ -5,6 +5,16 @@ import { dist, type Vec } from "./geometry";
 import { conclusionSegments, evaluate, type ProofModel, type Scene } from "./model";
 import { dragHint, eyebrow, prose, type ProseStep, type Reused, type Run } from "./prose";
 import { REFERENCES, UNSTATED, type Reference } from "./references";
+import { WORDINGS, type WordingId } from "./wordings";
+
+/**
+ * Which wording the proof is written in: Euclid's by default, or ?wording=modern. (A switch on
+ * the page is to come.)
+ */
+const wording = (): WordingId => {
+  const asked = new URLSearchParams(location.search).get("wording");
+  return asked && asked in WORDINGS ? (asked as WordingId) : "euclid";
+};
 
 function el<T extends HTMLElement>(id: string): T {
   const node = document.getElementById(id);
@@ -175,7 +185,7 @@ let slipIds = 0;
  * One proof's steps and conclusion: the proposition's own, or a reused one's.
  * Index `steps.length` is the conclusion, the last stop.
  */
-function stepList(steps: ProseStep[], conclusionRuns: Run[], list: HTMLOListElement, ops: ListOps) {
+function stepList(steps: ProseStep[], conclusionRuns: Run[], close: string, list: HTMLOListElement, ops: ListOps) {
   const items = steps.map((step, n) => {
     const li = h("li", "step");
     const button = h("button", "step-main");
@@ -236,7 +246,7 @@ function stepList(steps: ProseStep[], conclusionRuns: Run[], list: HTMLOListElem
   conclusion.type = "button";
   conclusion.dataset.stop = String(steps.length);
   runsTo(conclusion, conclusionRuns);
-  conclusion.append(" ", h("span", "qef", "Q.E.F."));
+  conclusion.append(" ", h("span", "qef", close));
   conclusion.addEventListener("click", () => ops.go(steps.length));
   conclusion.addEventListener("focus", () => ops.hover(steps.length));
   conclusion.addEventListener("blur", () => ops.hover(null));
@@ -317,7 +327,7 @@ interface Mounted {
 
 /** Build the page for one proposition. */
 function mount(model: ProofModel): Mounted {
-  const written = prose(model);
+  const written = prose(model, WORDINGS[wording()]);
   const last = model.steps.length - 1;
   /** The stop after the last step: the conclusion, with what it claims standing out. */
   const END = model.steps.length;
@@ -485,14 +495,14 @@ function mount(model: ProofModel): Mounted {
   el("crumb-current").textContent = `Proposition ${number}`;
   el("hint").textContent = dragHint(model);
   el("proof-eyebrow").textContent = eyebrow(model);
-  statementInto(el("proof-title"), model.statement);
+  statementInto(el("proof-title"), written.statement);
 
   // ---- Written proof -----------------------------------------------------------
 
   const layout = document.querySelector<HTMLElement>(".layout")!;
   const figureCol = document.querySelector<HTMLElement>(".layout > .figure-col")!;
   const aside = document.querySelector<HTMLElement>(".layout > .proof-col")!;
-  const root = stepList(written.steps, written.conclusion, el("steps"), {
+  const root = stepList(written.steps, written.conclusion, written.close, el("steps"), {
     go: goTo,
     hover: (n) => set({ hover: n }),
     open: openLayer,
@@ -633,7 +643,7 @@ function mount(model: ProofModel): Mounted {
     title.addEventListener("blur", () => onStatement(false));
     const list = h("ol", "steps");
     proofHost.append(crumbs, eyebrowEl, heading, list);
-    const sub = stepList(r.steps, r.conclusion, list, {
+    const sub = stepList(r.steps, r.conclusion, written.close, list, {
       go: goTo,
       hover: (n) => state.layer && set({ layer: { ...state.layer, hover: n } }),
       card: toggleCard,

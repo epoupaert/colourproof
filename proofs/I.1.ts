@@ -1,8 +1,6 @@
 import { assumed, by, circle, CN, Def, eq, point, Post, proof, segment, triangle } from "../src/api";
 
-export default proof("I.1", "On a given finite straight line, to construct an equilateral triangle.", {
-  title: "Construct an equilateral triangle",
-})
+export default proof("I.1", { title: "Construct an equilateral triangle" })
   .layout({ A: [300, 380], B: [500, 380] })
   .given(segment("A", "B"))
   .construct(circle("A").through("B").as("α"), by(Post[3]))

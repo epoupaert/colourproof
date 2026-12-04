@@ -89,7 +89,7 @@ describe("I.1 figure", () => {
 });
 
 describe("builder errors", () => {
-  const start = () => proof("t", "test", { title: "test" }).layout({ A: [0, 0], B: [1, 0] }).given(segment("A", "B"));
+  const start = () => proof("t", { title: "test" }).layout({ A: [0, 0], B: [1, 0] }).given(segment("A", "B"));
 
   it("rejects unknown points and circles", () => {
     expect(() => start().construct(circle("Z").through("A").as("γ"), by(Post[1]))).toThrow(/Unknown point Z/);

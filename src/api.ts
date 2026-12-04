@@ -163,7 +163,6 @@ class ProofBuilder {
 
   constructor(
     private readonly id: string,
-    private readonly statement: string,
     private readonly title: string,
   ) {}
 
@@ -476,7 +475,6 @@ class ProofBuilder {
     }
     return {
       id: this.id,
-      statement: this.statement,
       title: this.title,
       objects: this.objects,
       steps: this.steps,
@@ -562,5 +560,8 @@ class ProofBuilder {
   }
 }
 
-export const proof = (id: string, statement: string, options: { title: string }): ProofBuilder =>
-  new ProofBuilder(id, statement, options.title);
+/**
+ * Start a proof: its number and a short title. What it sets out to do is said by each wording
+ * (Euclid's statement in Heath's words, or a modern one); the proof says it once, in .concludes.
+ */
+export const proof = (id: string, options: { title: string }): ProofBuilder => new ProofBuilder(id, options.title);

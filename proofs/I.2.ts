@@ -1,9 +1,7 @@
 import { assumed, by, circle, CN, Def, eq, extend, point, Post, proof, segment, triangle } from "../src/api";
 import I1 from "./I.1";
 
-export default proof("I.2", "To place at a given point a straight line equal to a given straight line.", {
-  title: "Copy a line to a point",
-})
+export default proof("I.2", { title: "Copy a line to a point" })
   .layout({ A: [310, 370], B: [400, 370], C: [530, 290] })
   .given([point("A"), segment("B", "C")])
   .construct(segment("A", "B"), by(Post[1]))

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import I1 from "../proofs/I.1";
 import { dragHint, eyebrow, plain, prose, type Run } from "./prose";
+import { modern } from "./wordings";
 
 describe("written proof of I.1", () => {
   const p = prose(I1);
@@ -110,5 +111,57 @@ describe("written proof of I.2", async () => {
   it("names the three points to drag", () => {
     expect(dragHint(I2)).toBe("Drag A, B or C to reshape the figure.");
     expect(eyebrow(I2)).toBe("Book I · Proposition 2 · Problem");
+  });
+});
+
+describe("wordings", () => {
+  it("states each proposition in Heath's words, I.2 with its extremity", async () => {
+    const { default: I2 } = await import("../proofs/I.2");
+    expect(prose(I1).statement).toBe("On a given finite straight line to construct an equilateral triangle.");
+    expect(prose(I2).statement).toBe(
+      "To place at a given point (as an extremity) a straight line equal to a given straight line.",
+    );
+    expect([prose(I1).close, prose(I1, modern).close]).toEqual(["Q.E.F.", "∎"]);
+  });
+
+  it("writes I.1 in modern terms", () => {
+    const p = prose(I1, modern);
+    expect(p.statement).toBe("Construct an equilateral triangle on a given segment.");
+    expect(p.steps.map((s) => plain(s.runs))).toEqual([
+      "Let AB be a segment.",
+      "Draw the circle α with centre A through B.",
+      "Draw the circle β with centre B through A.",
+      "Let C be the intersection of α and β on the left of AB.",
+      "Draw the segments CA and CB.",
+      "CA = AB, as radii of α.",
+      "CB = AB, as radii of β.",
+      "Since CA = AB and CB = AB, CA = CB.",
+    ]);
+    expect(plain(p.conclusion)).toBe("Hence the triangle ABC is equilateral.");
+  });
+
+  it("writes I.2 in modern terms, and the I.1 it reuses too", async () => {
+    const { default: I2 } = await import("../proofs/I.2");
+    const p = prose(I2, modern);
+    expect(p.statement).toBe("From a given point, construct a segment equal to a given segment.");
+    expect(p.steps.map((s) => plain(s.runs))).toEqual([
+      "Let A be a point and BC a segment.",
+      "Draw the segment AB.",
+      "Construct the equilateral triangle DAB on AB.",
+      "Extend DA beyond A to E, and DB beyond B to F.",
+      "Draw the circle γ with centre B through C.",
+      "Let G be the intersection of γ and DF beyond B.",
+      "Draw the circle δ with centre D through G.",
+      "Let L be the intersection of δ and DE beyond A.",
+      "BC = BG, as radii of γ.",
+      "DL = DG, as radii of δ.",
+      "Subtracting DA = DB from DL = DG leaves AL = BG.",
+      "Since AL = BG and BC = BG, AL = BC.",
+    ]);
+    expect(plain(p.conclusion)).toBe("Hence the segment AL, from A, is equal to BC.");
+    expect(plain(p.steps[2].reused!.steps[3].runs)).toBe("Let D be the intersection of α and β on the left of AB.");
+    // The equals signs still point at their pairs.
+    const eqs = p.steps[10].runs.flatMap((r) => ("eq" in r && r.eq ? [r.eq.join("=")] : []));
+    expect(eqs).toEqual(["DA=DB", "DL=DG", "AL=BG"]);
   });
 });
