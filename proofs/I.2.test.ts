@@ -54,15 +54,24 @@ describe("I.2 model", () => {
     expect(I2.objects.filter((o) => o.kind === "point").map((o) => o.id)).toEqual(["A", "B", "C"]);
   });
 
-  it("brings in I.1 renamed, with I.1's circles as helpers", () => {
+  it("calls I.1 instead of copying it: one call, and the point it gives back", () => {
     const apply = I2.steps[2];
     if (apply.kind !== "apply") throw new Error("step 3 should reuse I.1");
     expect(apply.proof).toBe(I1);
     expect(apply.renaming).toEqual({
       A: "A", B: "B", C: "D", AB: "AB", α: "I.1/α", β: "I.1/β", CA: "DA", CB: "DB", ABC: "DAB",
     });
-    const helpers = I2.objects.filter((o) => o.helper).map((o) => o.id);
-    expect(helpers).toEqual(["I.1/α", "I.1/β"]);
+    const fromI1 = I2.objects.filter((o) => o.introducedAt === 2).map((o) => [o.kind, o.id]);
+    expect(fromI1).toEqual([["call", "I.1"], ["result", "D"], ["segment", "DA"], ["segment", "DB"], ["triangle", "DAB"]]);
+    // Nothing of I.1's own construction is copied in.
+    expect(I2.objects.some((o) => o.kind === "circle" && o.id.startsWith("I.1"))).toBe(false);
+  });
+
+  it("finds D by running I.1 on A and B, wherever they are dragged", () => {
+    const A = { x: 100, y: 300 }, B = { x: 260, y: 300 };
+    const ours = evaluate(I2, { A, B, C: { x: 400, y: 200 } }).get("D");
+    const theirs = evaluate(I1, { A, B }).get("C");
+    expect(ours).toEqual(theirs);
   });
 
   it("adds the segments only named by claims as overlays", () => {

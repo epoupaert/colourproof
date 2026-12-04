@@ -8,8 +8,6 @@ interface Base {
   id: string;
   /** Index of the step that introduces the object in the figure. */
   introducedAt: number;
-  /** Only serves inside a reused proposition (e.g. I.1's circles inside I.2): drawn faintly, on demand. */
-  helper?: boolean;
 }
 
 export interface FreePoint extends Base {
@@ -42,6 +40,24 @@ export interface LineEnd extends Base {
   kind: "end";
   line: string;
 }
+/**
+ * A proposition called as one step (I.1 in I.2): its given points are bound to points here, and
+ * its recipe runs on them whenever the figure is computed. Nothing of it is copied: what it
+ * builds inside (its circles) is found in the scene under "I.1/…".
+ */
+export interface Call extends Base {
+  kind: "call";
+  proof: ProofModel;
+  /** Its given points → points here. */
+  inputs: Record<string, string>;
+}
+/** A point a call gives back (I.1's C, named D here). */
+export interface CallPoint extends Base {
+  kind: "result";
+  call: string;
+  /** Its name in the called proof. */
+  of: string;
+}
 export interface Circle extends Base {
   kind: "circle";
   center: string;
@@ -59,11 +75,24 @@ export type GeoObject =
   | Extension
   | LineEnd
   | Circle
-  | Triangle;
+  | Triangle
+  | Call
+  | CallPoint;
 
 /** Objects that are points in the figure. */
 export const isPoint = (o: GeoObject): boolean =>
-  o.kind === "point" || o.kind === "meet" || o.kind === "end";
+  o.kind === "point" || o.kind === "meet" || o.kind === "end" || o.kind === "result";
+
+/**
+ * What calls build inside, shown faintly when their step is in focus or opened: the called
+ * proofs' circles, by their names in the scene ("I.1/α").
+ */
+export const callInternals = (model: Pick<ProofModel, "objects">): { id: string; introducedAt: number }[] =>
+  model.objects.flatMap((o) =>
+    o.kind === "call"
+      ? o.proof.objects.filter((x) => x.kind === "circle").map((x) => ({ id: `${o.id}/${x.id}`, introducedAt: o.introducedAt }))
+      : [],
+  );
 
 /** Whether a point lies on a circle: the point it is drawn through, or a point where it meets something. */
 export const liesOn = (objects: GeoObject[], point: string, circle: Circle): boolean =>
@@ -317,6 +346,21 @@ export function evaluate(model: Pick<ProofModel, "objects">, free: Record<string
         scene.set(o.id, a && b && dist(a, b) > 1e-9 ? { kind: "ray", a, b, end: b } : null);
         break;
       }
+      case "call": {
+        // Run the called proof on the points bound to its givens; keep all it builds, by "call/id".
+        const free: Record<string, Vec> = {};
+        for (const [theirs, ours] of Object.entries(o.inputs)) {
+          const p = pt(ours);
+          if (!p) break;
+          free[theirs] = p;
+        }
+        if (Object.keys(free).length !== Object.keys(o.inputs).length) break;
+        for (const [id, shape] of evaluate(o.proof, free)) scene.set(`${o.id}/${id}`, shape);
+        break;
+      }
+      case "result":
+        scene.set(o.id, scene.get(`${o.call}/${o.of}`) ?? null);
+        break;
       case "end":
         break; // below
     }

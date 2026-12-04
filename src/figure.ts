@@ -1,7 +1,7 @@
 // SVG rendering of a proof's figure, with dragging of the free points.
 
 import { add, dist, scale, sub, vec, type Vec } from "./geometry";
-import { equalityGroups, liesOn, type Circle, type GeoObject, type ProofModel, type Scene, type Segment } from "./model";
+import { callInternals, equalityGroups, liesOn, type Circle, type GeoObject, type ProofModel, type Scene, type Segment } from "./model";
 
 export const VIEW = { width: 800, height: 600, margin: 30 };
 
@@ -30,7 +30,7 @@ function svg<K extends keyof SVGElementTagNameMap>(
  */
 export function tones(model: ProofModel): Map<string, Tone> {
   const result = new Map<string, Tone>();
-  const circles = model.objects.filter((o): o is Circle => o.kind === "circle" && !o.helper);
+  const circles = model.objects.filter((o): o is Circle => o.kind === "circle");
   circles.forEach((c, i) => result.set(c.id, CIRCLE_TONES[i] ?? "ink"));
 
   const isRadius = (s: Segment, c: Circle) =>
@@ -44,10 +44,11 @@ export function tones(model: ProofModel): Map<string, Tone> {
       result.set(o.id, of.length === 1 ? result.get(of[0].id)! : "ink");
       if (of.length === 0) radiusOfNone.add(o.id);
     }
-    if (o.kind === "circle" && o.helper) result.set(o.id, "ink");
     if (o.kind === "extension") result.set(o.id, "ink");
     if (o.kind === "triangle") result.set(o.id, "fill");
   }
+  // What calls build inside (I.1's circles in I.2) is drawn faintly, in ink.
+  for (const h of callInternals(model)) result.set(h.id, "ink");
   for (const group of equalityGroups(model)) {
     const colour = group.map((id) => result.get(id)).find((t) => t && t !== "ink");
     if (colour) for (const id of group) if (radiusOfNone.has(id)) result.set(id, colour);
@@ -216,17 +217,17 @@ export function createFigure(
     const shape = svg("polygon", { class: `fig-fill fill-${tone.get(o.id)}` }, fills);
     parts.set(o.id, { object: o.id, introducedAt: o.introducedAt, shape, hit: hitArea("polygon", o.id, hitFills) });
   }
+  // What a called proposition builds inside: drawn faintly, when its step is in focus or opened.
+  for (const o of callInternals(model)) {
+    const shape = svg("circle", { class: "fig-helper stroke-ink" }, lines);
+    parts.set(o.id, { object: o.id, introducedAt: o.introducedAt, helper: true, shape });
+  }
   for (const o of model.objects) {
     if (o.kind !== "circle") continue;
     const t = tone.get(o.id)!;
-    if (o.helper) {
-      const shape = svg("circle", { class: "fig-helper stroke-ink" }, lines);
-      parts.set(o.id, { object: o.id, introducedAt: o.introducedAt, helper: true, shape });
-    } else {
-      const shape = svg("circle", { class: `fig-circle draw stroke-${t}`, ...drawn }, lines);
-      const hit = hitArea("circle", o.id, hitCircles);
-      parts.set(o.id, { object: o.id, introducedAt: o.introducedAt, shape, label: label(o.id, t), hit });
-    }
+    const shape = svg("circle", { class: `fig-circle draw stroke-${t}`, ...drawn }, lines);
+    const hit = hitArea("circle", o.id, hitCircles);
+    parts.set(o.id, { object: o.id, introducedAt: o.introducedAt, shape, label: label(o.id, t), hit });
   }
   for (const o of byKind("extension")) {
     const shape = svg("line", { class: "fig-extension draw stroke-ink", ...drawn }, lines);
@@ -259,9 +260,9 @@ export function createFigure(
       handle.addEventListener("pointerenter", (e) => !dragging && e.pointerType === "mouse" && onHover(o.id));
       handle.addEventListener("pointerleave", () => !dragging && onHover(null));
       parts.set(o.id, { object: o.id, introducedAt: o.introducedAt, shape, halo, handle, label: label(o.id, "ink") });
-    } else if (o.kind === "meet") {
+    } else if (o.kind === "meet" || o.kind === "result") {
       const shape = svg("circle", { class: "fig-point is-derived", r: 6 }, points);
-      const line = o.on.find((id) => model.objects.some((x) => x.id === id && (x.kind === "extension" || x.kind === "segment")));
+      const line = o.kind === "result" ? undefined : o.on.find((id) => model.objects.some((x) => x.id === id && (x.kind === "extension" || x.kind === "segment")));
       const hit = hitArea("circle", o.id, hitPoints);
       hit.setAttribute("r", "14");
       parts.set(o.id, { object: o.id, introducedAt: o.introducedAt, shape, label: label(o.id, "ink"), line, hit });

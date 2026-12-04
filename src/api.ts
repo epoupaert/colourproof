@@ -2,6 +2,7 @@
 
 import { dist, vec } from "./geometry";
 import type { AssumptionName, RefName } from "./references";
+import { register } from "./registry";
 import {
   choiceNeedsLine,
   choicePoints,
@@ -9,7 +10,6 @@ import {
   evaluate,
   isPoint,
   liesOn,
-  renameChoice,
   type Choice,
   type Circle,
   type Conclusion,
@@ -257,105 +257,78 @@ class ProofBuilder {
   }
 
   /**
-   * Bring in what a proposition constructs, as one step. What is asked for is matched against
-   * the proposition's conclusion: the triangle's one new vertex is the point it constructs, and
-   * the others, in the order written, are its given line (I.1's A, B, C are I.2's A, B, D).
-   * Its own circles become helpers.
+   * Reuse a proposition by calling it, as one step. What is asked for is matched against its
+   * capabilities (from the registry): the triangle's one new vertex is the point it gives back,
+   * and the others, in the order written, are the ends of the line it takes (I.1's A, B, C are
+   * I.2's A, B, D). Nothing of it is copied: the step calls it with these points.
    */
   private reuse(proof: ProofModel, spec: unknown): this {
-    const c = proof.conclusion;
+    const cap = register(proof).capabilities;
     const what =
-      c.kind === "equilateral" ? "an equilateral triangle on a given straight line" : "a straight line placed equal to another";
+      cap.gives.kind === "equilateral" ? "an equilateral triangle on a given straight line" : "a straight line placed equal to another";
     const fail = (why: string): never => {
       throw new Error(`by(${proof.id}): ${proof.id} constructs ${what}; ${why}`);
     };
-    if (c.kind !== "equilateral") throw new Error(`by(${proof.id}): cannot reuse ${proof.id} yet`);
+    if (cap.gives.kind !== "equilateral") throw new Error(`by(${proof.id}): cannot reuse ${proof.id} yet`);
     if (!(spec instanceof TriangleSpec) || !spec.isEquilateral) return fail('ask for one, e.g. triangle("D", "A", "B").equilateral()');
 
-    // Its given line: the ends of a segment of its own, given in its first step.
-    const given = proof.steps[0].objects.map((g) => proof.objects.find((o) => o.id === g)!);
-    const line = given.length === 1 && given[0].kind === "segment" ? given[0] : fail("cannot match its givens yet");
-    const theirFresh = c.vertices.filter((v) => !line.ends.includes(v));
+    // What it takes: one line, by its ends. What it gives: one new point.
+    const line = cap.takes.length === 1 && cap.takes[0].kind === "segment" ? cap.takes[0] : fail("cannot match what it takes yet");
+    const theirFresh = cap.gives.points;
 
     // The triangle asked for: one new point, and the ends of a line of this proof.
     const fresh = spec.vertices.filter((v) => !this.find(v));
     const ends = spec.vertices.filter((v) => this.find(v));
     const name = spec.vertices.join("");
-    if (fresh.length !== 1 || ends.length !== 2) fail(`the triangle ${name} must have one new point and the ends of a line`);
+    if (fresh.length !== 1 || ends.length !== 2 || theirFresh.length !== 1) {
+      fail(`the triangle ${name} must have one new point and the ends of a line`);
+    }
     const ours = this.findSegment(ends.join(""));
     if (!ours) fail(`there is no line ${ends.join("")} to construct it on; join ${ends.join(" and ")} first`);
-    const renaming: Record<string, string> = {
-      [line.ends[0]]: ends[0],
-      [line.ends[1]]: ends[1],
-      [theirFresh[0]]: fresh[0],
-    };
-    return this.bringIn(proof, renaming, name);
+    return this.call(proof, { [line.ends[0]]: ends[0], [line.ends[1]]: ends[1] }, { [theirFresh[0]]: fresh[0] }, name);
   }
 
-  private bringIn(proof: ProofModel, renaming: Record<string, string>, triangleName: string): this {
+  /**
+   * One step that calls a proposition: its given points bound to `inputs`, the points it gives
+   * back named by `outputs`, and what its conclusion states (the triangle's sides, the triangle)
+   * named here too. Everything else it builds stays inside the call ("I.1/α").
+   */
+  private call(proof: ProofModel, inputs: Record<string, string>, outputs: Record<string, string>, triangleName: string): this {
     const at = this.steps.length;
-    const full: Record<string, string> = {};
-    const name = (id: string) => {
-      const n = full[id];
-      if (!n) throw new Error(`by(${proof.id}): no name here for ${id}`);
-      return n;
-    };
+    const cap = register(proof).capabilities;
+    for (const ours of Object.values(inputs)) this.expectPoint(ours);
+    const id = this.find(proof.id) ? `${proof.id}·${at + 1}` : proof.id;
+    this.add({ kind: "call", id, introducedAt: at, proof, inputs: Object.fromEntries(cap.inputs.map((p) => [p, inputs[p]])) });
 
-    // Points first: given ones must exist, constructed ones must be named.
-    for (const o of proof.objects) {
-      if (!isPoint(o)) continue;
-      const n = renaming[o.id];
-      if (!n) throw new Error(`by(${proof.id}): no name here for its point ${o.id}`);
-      if (o.kind === "point") this.expectPoint(n);
-      full[o.id] = n;
-    }
-
+    // Its names → names here: given points, points given back, what its conclusion states; the rest inside the call.
+    const renaming: Record<string, string> = { ...inputs, ...outputs };
     const created: string[] = [];
+    for (const [theirs, ours] of Object.entries(outputs)) {
+      this.add({ kind: "result", id: ours, introducedAt: at, call: id, of: theirs });
+      created.push(ours);
+    }
+    const n = (x: string) => renaming[x] ?? `${id}/${x}`;
     for (const o of proof.objects) {
-      switch (o.kind) {
-        case "point":
-          break;
-        case "circle": {
-          full[o.id] = `${proof.id}/${o.id}`;
-          this.add({ ...o, id: full[o.id], center: name(o.center), through: name(o.through), introducedAt: at, helper: true });
-          break;
-        }
-        case "meet": {
-          this.add({
-            ...o,
-            id: name(o.id),
-            introducedAt: at,
-            on: [name(o.on[0]), name(o.on[1])],
-            choose: o.choose.map((c) => renameChoice(c, name)),
-          });
-          created.push(name(o.id));
-          break;
-        }
-        case "segment": {
-          const ends: [string, string] = [name(o.ends[0]), name(o.ends[1])];
-          const existing = this.findSegment(ends.join(""));
-          if (existing) {
-            full[o.id] = existing.id;
-          } else {
-            full[o.id] = this.addSegment(new SegmentSpec(ends), at);
-            created.push(full[o.id]);
-          }
-          break;
-        }
-        case "triangle": {
-          const vertices = o.vertices.map(name) as [string, string, string];
-          // Named as asked: "the triangle DAB".
-          const id = triangleName;
-          full[o.id] = id;
-          this.add({ kind: "triangle", id, introducedAt: at, vertices });
-          created.push(id);
-          break;
-        }
-        default:
-          throw new Error(`by(${proof.id}): cannot bring in a ${o.kind} yet`);
+      if (renaming[o.id] || !cap.gives.objects.includes(o.id)) continue;
+      if (o.kind === "segment") {
+        const ends: [string, string] = [n(o.ends[0]), n(o.ends[1])];
+        const existing = this.findSegment(ends.join(""));
+        renaming[o.id] = existing?.id ?? this.addSegment(new SegmentSpec(ends), at);
+        if (!existing) created.push(renaming[o.id]);
+      } else if (o.kind === "triangle") {
+        // Named as asked: "the triangle DAB".
+        this.add({ kind: "triangle", id: triangleName, introducedAt: at, vertices: o.vertices.map(n) as [string, string, string] });
+        renaming[o.id] = triangleName;
+        created.push(triangleName);
       }
     }
-    this.steps.push({ kind: "apply", proof, renaming: full, objects: created, justification: { kind: "by", ref: proof.id } });
+    // Its given line, if this proof has it (AB), and everything else by its place in the call.
+    for (const o of proof.objects) {
+      if (renaming[o.id]) continue;
+      const seg = o.kind === "segment" ? this.findSegment(o.ends.map(n).join("")) : undefined;
+      renaming[o.id] = seg?.id ?? n(o.id);
+    }
+    this.steps.push({ kind: "apply", proof, renaming, objects: created, justification: { kind: "by", ref: proof.id } });
     return this;
   }
 
@@ -373,18 +346,15 @@ class ProofBuilder {
     return this;
   }
 
-  /** Equalities established so far: earlier claims, and what reused propositions conclude. */
+  /** Equalities established so far: earlier claims, and what called propositions conclude. */
   private established(): Equality[] {
     const facts: Equality[] = [];
     for (const s of this.steps) {
       if (s.kind === "claim") facts.push(s.claim);
-      if (s.kind === "apply" && s.proof.conclusion.kind === "equilateral") {
-        const [a, b, c] = s.proof.conclusion.vertices.map((v) => s.renaming[v]);
-        const sides = [[a, b], [a, c], [b, c]].map(([x, y]) => this.findSegment(x + y)?.id);
-        if (sides.every(Boolean)) {
-          const [ab, ac, bc] = sides as string[];
-          facts.push({ kind: "eq", left: ac, right: bc }, { kind: "eq", left: ab, right: ac }, { kind: "eq", left: ab, right: bc });
-        }
+      // What a called proposition establishes, as it declares it, in this proof's names.
+      if (s.kind === "apply") {
+        const n = (x: string) => s.renaming[x] ?? x;
+        for (const f of register(s.proof).capabilities.facts) facts.push({ kind: "eq", left: n(f.left), right: n(f.right) });
       }
     }
     return facts;
