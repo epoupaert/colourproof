@@ -387,9 +387,24 @@ The answer was to separate the mathematics from its wording, in three steps.
   error at the step that causes it; positions are layout, but the checks need them early.
 - **Names should say what the code does, not what one drawing shows** (`above` was "left of").
 
+## The switch on the page
+
+A quiet "Euclid | Modern" switch sits above the statement, the active one underlined in red.
+Switching rewrites the proof in place: the reader stays on the same step, with the points where
+they left them. The choice is kept in the address (`?wording=modern`, so a link opens as it was
+read) and for the next visit; the address wins.
+
+- **The same proof, not another page.** Because every wording describes the same model, steps line
+  up one to one: keeping the step and the points was all it took to make switching feel like
+  turning a lens, not changing pages.
+- **Where a control lives says what it changes.** It sits with the proof text, not in the top bar,
+  because it changes the words, not the proposition.
+
 ## Still rough
 
-- No switch on the page yet; reason chips read "Post. 3" in the modern wording too.
+- Reason chips read "Post. 3" in the modern wording too.
+- Switching after dragging points far keeps the author's framing until the next drag; while a sheet
+  is open the switch can't be reached.
 - No Byrne wording yet; Euclid's statements exist only for I.1 and I.2 (others fall back to one
   in his manner).
 - Two lines meeting isn't supported; only an equilateral triangle can be reused.
