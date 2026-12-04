@@ -1,7 +1,7 @@
 // Every proof, once, with what it can do worked out from its model. Another proof reuses one by
 // calling it, not by copying it: its recipe is `evaluate`, run on the caller's points.
 
-import { evaluate, type Choice, type Equality, type GeoObject, type ProofModel, type Scene } from "./model";
+import { evaluate, type Equality, type GeoObject, type ProofModel, type Scene } from "./model";
 import type { Vec } from "./geometry";
 
 /** What a proof takes, what it gives back, and what it establishes, in its own names. */
@@ -14,8 +14,6 @@ export interface Capabilities {
   gives: { kind: ProofModel["conclusion"]["kind"]; points: string[]; objects: string[] };
   /** The equalities its conclusion establishes. */
   facts: Equality[];
-  /** The choices among meeting points that fix which way round it is built ("left of A→B"). */
-  orientation: Choice[];
 }
 
 export interface Registered {
@@ -79,8 +77,5 @@ function capabilitiesOf(proof: ProofModel): Capabilities {
     gives = { kind: c.kind, points: placed.ends.filter((x) => !inputs.includes(x)), objects: [c.segment] };
     facts = [{ kind: "eq", left: c.segment, right: c.equalTo }];
   }
-  const orientation = proof.objects.flatMap((o) =>
-    o.kind === "meet" ? o.choose.filter((x) => x.kind === "leftOf") : [],
-  );
-  return { takes, inputs, gives, facts, orientation };
+  return { takes, inputs, gives, facts };
 }

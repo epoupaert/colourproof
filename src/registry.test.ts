@@ -14,7 +14,6 @@ describe("registry", () => {
       { kind: "eq", left: "AB", right: "CA" },
       { kind: "eq", left: "AB", right: "CB" },
     ]);
-    expect(c.orientation).toEqual([{ kind: "leftOf", from: "A", to: "B" }]);
   });
 
   it("works out what I.2 takes and gives", () => {

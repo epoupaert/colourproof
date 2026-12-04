@@ -414,7 +414,7 @@ read) and for the next visit; the address wins.
 Reusing I.1 in I.2 used to copy I.1's construction into I.2 under new names (its circles as
 `I.1/α`, its meeting point re-made as *D*). Now every proof sits in a registry, with its
 capabilities worked out from its model (what it takes, what it gives back, the facts it
-establishes, the choice that orients it), and its recipe callable. `by(I1)` is matched against
+establishes), and its recipe callable. `by(I1)` is matched against
 those capabilities and becomes one call: I.1's *A* and *B* bound to I.2's, and the point it gives
 back named *D*. Each time the figure is computed, I.2 runs I.1 on the current *A* and *B*.
 
@@ -433,6 +433,7 @@ back named *D*. Each time the figure is computed, I.2 runs I.1 on the current *A
 ## Still rough
 
 - Proofs are registered the first time they are called, not all up front.
-- The orientation is a capability but not used: the side still follows the vertex order written.
 - Matching knows only "given a segment, an equilateral triangle on it". I.3, calling I.2, is the
   test of a general match.
+- **Solve problems when they show up, not before.** An "orientation" capability was added for a
+  mismatch no proof has hit yet, and taken out again.
