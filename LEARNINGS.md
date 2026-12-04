@@ -408,3 +408,31 @@ read) and for the next visit; the address wins.
 - No Byrne wording yet; Euclid's statements exist only for I.1 and I.2 (others fall back to one
   in his manner).
 - Two lines meeting isn't supported; only an equilateral triangle can be reused.
+
+# Learnings from the registry round: reuse by calling, not copying
+
+Reusing I.1 in I.2 used to copy I.1's construction into I.2 under new names (its circles as
+`I.1/α`, its meeting point re-made as *D*). Now every proof sits in a registry, with its
+capabilities worked out from its model (what it takes, what it gives back, the facts it
+establishes, the choice that orients it), and its recipe callable. `by(I1)` is matched against
+those capabilities and becomes one call: I.1's *A* and *B* bound to I.2's, and the point it gives
+back named *D*. Each time the figure is computed, I.2 runs I.1 on the current *A* and *B*.
+
+## What this taught us
+
+- **A proof is a function.** `evaluate(proof, positions)` already was one; reuse only had to
+  call it. Copying made each reused proof exist twice, checked twice, and able to drift.
+- **Ask a proof what it offers; don't read its insides.** Matching against declared capabilities
+  (takes, gives, facts) instead of digging through its objects gives one place to change and
+  error messages that can quote it.
+- **What a call builds inside keeps its own names.** Prefixed by the call (`I.1/α`), it stays out of
+  the caller's model yet can still be drawn faintly or opened on a sheet.
+- **Keep the surface still while the core changes.** The page, the sheet and the text were the
+  safety net: tests that pinned the text and the renaming caught what a refactor could break.
+
+## Still rough
+
+- Proofs are registered the first time they are called, not all up front.
+- The orientation is a capability but not used: the side still follows the vertex order written.
+- Matching knows only "given a segment, an equilateral triangle on it". I.3, calling I.2, is the
+  test of a general match.
