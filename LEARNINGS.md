@@ -505,5 +505,51 @@ from the header, and the page remembers which propositions the reader has finish
 
 ## Still rough
 
-- Nothing says "next" at the end of a proof, or which later propositions use this one.
+- Nothing yet says which later propositions use this one. ("Next" now stands under every proof,
+  always: a reader expects the way on at the foot of a page, finished or not.)
 - Progress lives in one browser only.
+
+# Learnings from I.9 and I.10: angles, and choices left open
+
+I.9 bisects an angle; I.10 bisects a line by calling it. Both read almost word for word as Heath
+writes them. They brought the first angles, the first point taken "at random", and the first
+claims proved by comparing two triangles.
+
+## What changed
+
+- **Angles**, named as Euclid names them (`angle("B", "A", "C")`): given, claimed equal, bisected.
+  They are drawn as Byrne's coloured wedges: equal angles share a colour, and a whole angle shows
+  as a band around its halves.
+- **A point taken at random on a line**, `point("D").on("AB")` with `atRandom()`. The reader can
+  slide it along the line: Euclid's "at random" becomes something to try.
+- **Two lines meeting**, for I.10's *D*, where the bisector meets *AB*.
+- **Claims from two triangles**, by I.4 (two sides and the angle between) and I.8 (three sides).
+  The builder finds the triangles and checks every side; a side they share is "common". I.4 and
+  I.8 aren't built yet: their chips show what they state.
+- **An angle has many names.** *DAF* is *BAF* when *D* lies on *AB*. Equal angles are recognised
+  under either name, as Euclid's reader does.
+- **A choice a proposition leaves open.** I.1's *C* is "a point where the circles cut one another",
+  above or below *AB*. Its capabilities now say that the side is open, and a caller may choose:
+  I.9 builds its triangle on *DE* `.awayFrom("A")`.
+
+## What this taught us
+
+- **A reused proposition shows its open choices.** In I.10 the angle at *C* is 60°, and I.1's
+  usual side put I.9's *F* exactly on *C*: the bisector vanished. The first fix mirrored the call's
+  whole construction after the fact. It worked, but it was a patch: it corrected a result
+  instead of saying what Euclid says. The real fix was to make the open choice explicit.
+- **Callers see only capabilities.** The second version still opened I.1's model to decide that
+  the side could be chosen. A proposition now says what it leaves open, and nothing else can be
+  changed from outside. This is the registry's rule, kept.
+- **Match what Euclid would do, and the degenerate cases go away.** "Cut off *AE* equal to *AD*"
+  where *AD* starts at *A* would have I.2 stand on a line of no length. Passing the less line the
+  other way round gives I.2 a real line, as a geometer would.
+- **The next propositions drove the language.** Angles, points taken at random, lines meeting and
+  comparing triangles all came from two short proofs, and each is used at once.
+
+## Still rough
+
+- That I.10's bisector meets *AB* is taken for granted, as Euclid does. It could carry an
+  "Unstated" chip, like the meeting circles.
+- I.4 and I.8 are cited before they are proved; the contents jump from I.3 to I.9.
+- A point slid near the end of its line stops a little short of it.
