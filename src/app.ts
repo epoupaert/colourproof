@@ -141,19 +141,15 @@ function statementOf(model: ProofModel): Set<string> {
 }
 
 /**
- * What a step speaks of, for highlighting: its mentions and objects, and for "things equal to the
- * same thing" (C.N. 1), that same thing (AB, when CA = AB and CB = AB give CA = CB).
+ * What a step speaks of, for highlighting: its mentions and objects, and the equalities a claim
+ * rests on, even unnamed: for "things equal to the same thing" (C.N. 1), that same thing (AB,
+ * when CA = AB and CB = AB give CA = CB).
  */
 function spokenOf(model: ProofModel, n: number, runs: Run[]): Set<string> {
   const step = model.steps[n];
   const ids = new Set([...refsOf(runs), ...step.objects]);
-  if (step.kind === "claim" && step.justification.kind === "by" && step.justification.ref === "C.N. 1") {
-    const equalTo = (x: string) =>
-      model.steps.slice(0, n).flatMap((s) =>
-        s.kind !== "claim" ? [] : s.claim.left === x ? [s.claim.right] : s.claim.right === x ? [s.claim.left] : [],
-      );
-    const left = equalTo(step.claim.left);
-    for (const x of equalTo(step.claim.right)) if (left.includes(x)) ids.add(x);
+  if (step.kind === "claim" && step.grounds?.kind === "equalities") {
+    for (const f of step.grounds.facts) ids.add(f.left).add(f.right);
   }
   return ids;
 }

@@ -12,8 +12,8 @@ export default proof("I.2", "To place at a given point a straight line equal to 
   .let(point("G").on("γ").on("DF").beyond("B"),                   unstated("continuity"))
   .construct(circle("D").through("G").as("δ"),                  by("Post. 3"))
   .let(point("L").on("δ").on("DE").beyond("A"),                   unstated("continuity"))
-  .claim(eq("BC", "BG"), by("Def. 15"), { because: "B is the centre of γ" })
-  .claim(eq("DL", "DG"), by("Def. 15"), { because: "D is the centre of δ" })
-  .claim(eq("AL", "BG"), by("C.N. 3"),  { because: "DL = DG and DA = DB" })
+  .claim(eq("BC", "BG"), by("Def. 15"))
+  .claim(eq("DL", "DG"), by("Def. 15"))
+  .claim(eq("AL", "BG"), by("C.N. 3"))
   .claim(eq("AL", "BC"), by("C.N. 1"))
   .qef(placedEqual("A", "AL", "BC"));

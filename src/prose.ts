@@ -1,7 +1,7 @@
 // The written proof, generated from the model: English templates per step kind.
 
 import { tones, type Tone } from "./figure";
-import type { GeoObject, Justification, ProofModel, Step } from "./model";
+import type { Equality, GeoObject, Justification, ProofModel, Step } from "./model";
 
 /** A piece of text: plain, or a mention of a figure object (shown in its colour). */
 /** `label` is how the object is written here when it differs from its id (BA for the segment AB). */
@@ -48,25 +48,6 @@ function write(model: ProofModel): { steps: ProseStep[]; conclusion: Run[] } {
   const t = (text: string): Run => ({ text });
   // Non-breaking spaces keep an equality on one line.
   const equals = (left: string, right: string): Run => ({ text: " = ", eq: [left, right] });
-
-  /** Turn free text into runs, recognising object names as whole words. */
-  const mention = (text: string): Run[] => {
-    const ids = [...byId.keys()].sort((a, b) => b.length - a.length).map(escape);
-    const re = new RegExp(`(?<![\\p{L}\\d])(${ids.join("|")})(?![\\p{L}\\d])`, "gu");
-    const runs: Run[] = [];
-    let last = 0;
-    for (const m of text.matchAll(re)) {
-      if (m.index > last) runs.push(t(text.slice(last, m.index)));
-      runs.push(ref(m[1]));
-      last = m.index + m[1].length;
-    }
-    if (last < text.length) runs.push(t(text.slice(last)));
-    // "DL = DG" in a reason: the sign between two names says they are equal.
-    return runs.map((r, i) => {
-      const [a, b] = [runs[i - 1], runs[i + 1]];
-      return "text" in r && /^\s*=\s*$/.test(r.text) && a && "ref" in a && b && "ref" in b ? equals(a.ref, b.ref) : r;
-    });
-  };
 
   /** "X", "X and Y", "X, Y and Z" */
   const list = (items: Run[][]): Run[] =>
@@ -120,20 +101,28 @@ function write(model: ProofModel): { steps: ProseStep[]; conclusion: Run[] } {
       }
       case "let": {
         const o = byId.get(step.objects[0])!;
-        if (o.kind === "intersection") {
-          return [t("Let "), ref(o.id), t(" be a point where "), ...refs(o.circles), t(" cut one another.")];
+        if (o.kind !== "meet") throw new Error(`No sentence for letting a ${o.kind}`);
+        const circles = o.on.filter((id) => byId.get(id)?.kind === "circle");
+        if (circles.length === 2) {
+          return [t("Let "), ref(o.id), t(" be a point where "), ...refs(o.on), t(" cut one another.")];
         }
-        if (o.kind === "circleLine") {
-          return [t("Let "), ref(o.id), t(" be the point where "), ref(o.circle), t(" meets "), ref(o.line), t(".")];
-        }
-        throw new Error(`No sentence for letting a ${o.kind}`);
+        const line = o.on.find((id) => !circles.includes(id))!;
+        return [t("Let "), ref(o.id), t(" be the point where "), ref(circles[0]), t(" meets "), ref(line), t(".")];
       }
       case "claim": {
-        const eq = [ref(step.claim.left), equals(step.claim.left, step.claim.right), ref(step.claim.right)];
-        if (step.because) return [t("Since "), ...mention(step.because), t(", "), ...eq, t(".")];
+        const { left, right } = step.claim;
+        const eq = [ref(left, step.written[0]), equals(left, right), ref(right, step.written[1])];
+        const fact = (f: Equality) => [ref(f.left), equals(f.left, f.right), ref(f.right)];
+        const g = step.grounds;
+        // "Since A is the centre of α, CA = AB."
+        if (g?.kind === "radii") return [t("Since "), ref(g.center), t(" is the centre of "), ref(g.circle), t(", "), ...eq, t(".")];
         const j = step.justification;
         const statement = j.kind === "by" ? STATEMENTS[j.ref] : undefined;
-        return statement ? [t(`${statement}, so `), ...eq, t(".")] : [t("Therefore "), ...eq, t(".")];
+        // "Things equal to the same thing are equal to one another, so CA = CB."
+        if (statement) return [t(`${statement}, so `), ...eq, t(".")];
+        // "Since DL = DG and DA = DB, AL = BG."
+        if (g?.kind === "equalities") return [t("Since "), ...list(g.facts.map(fact)), t(", "), ...eq, t(".")];
+        return [t("Therefore "), ...eq, t(".")];
       }
       case "apply": {
         const reused = step.proof;
@@ -202,8 +191,6 @@ function write(model: ProofModel): { steps: ProseStep[]; conclusion: Run[] } {
 
   return { steps, conclusion };
 }
-
-const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** Plain text of some runs, e.g. for tests and accessibility. */
 export const plain = (runs: Run[]): string =>

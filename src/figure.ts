@@ -1,7 +1,7 @@
 // SVG rendering of a proof's figure, with dragging of the free points.
 
 import { add, dist, scale, sub, vec, type Vec } from "./geometry";
-import { equalityGroups, type Circle, type GeoObject, type ProofModel, type Scene, type Segment } from "./model";
+import { equalityGroups, liesOn, type Circle, type GeoObject, type ProofModel, type Scene, type Segment } from "./model";
 
 export const VIEW = { width: 800, height: 600, margin: 30 };
 
@@ -33,15 +33,9 @@ export function tones(model: ProofModel): Map<string, Tone> {
   const circles = model.objects.filter((o): o is Circle => o.kind === "circle" && !o.helper);
   circles.forEach((c, i) => result.set(c.id, CIRCLE_TONES[i] ?? "ink"));
 
-  const liesOn = (pointId: string, c: Circle) =>
-    c.through === pointId ||
-    model.objects.some(
-      (o) =>
-        o.id === pointId &&
-        ((o.kind === "intersection" && o.circles.includes(c.id)) || (o.kind === "circleLine" && o.circle === c.id)),
-    );
   const isRadius = (s: Segment, c: Circle) =>
-    (s.ends[0] === c.center && liesOn(s.ends[1], c)) || (s.ends[1] === c.center && liesOn(s.ends[0], c));
+    (s.ends[0] === c.center && liesOn(model.objects, s.ends[1], c)) ||
+    (s.ends[1] === c.center && liesOn(model.objects, s.ends[0], c));
 
   const radiusOfNone = new Set<string>();
   for (const o of model.objects) {
@@ -265,9 +259,9 @@ export function createFigure(
       handle.addEventListener("pointerenter", (e) => !dragging && e.pointerType === "mouse" && onHover(o.id));
       handle.addEventListener("pointerleave", () => !dragging && onHover(null));
       parts.set(o.id, { object: o.id, introducedAt: o.introducedAt, shape, halo, handle, label: label(o.id, "ink") });
-    } else if (o.kind === "intersection" || o.kind === "circleLine") {
+    } else if (o.kind === "meet") {
       const shape = svg("circle", { class: "fig-point is-derived", r: 6 }, points);
-      const line = o.kind === "circleLine" ? o.line : undefined;
+      const line = o.on.find((id) => model.objects.some((x) => x.id === id && (x.kind === "extension" || x.kind === "segment")));
       const hit = hitArea("circle", o.id, hitPoints);
       hit.setAttribute("r", "14");
       parts.set(o.id, { object: o.id, introducedAt: o.introducedAt, shape, label: label(o.id, "ink"), line, hit });

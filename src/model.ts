@@ -16,11 +16,14 @@ export interface FreePoint extends Base {
   kind: "point";
   initial: Vec;
 }
-export interface IntersectionPoint extends Base {
-  kind: "intersection";
-  circles: [string, string];
-  /** Keep the intersection on the left of the directed line from → to (on screen). */
-  leftOf: { from: string; to: string };
+/**
+ * A point where two objects meet (two circles, or a circle and a line). They may meet in several
+ * points: each choice keeps some of them, and exactly one must be left (see CHOICES).
+ */
+export interface MeetPoint extends Base {
+  kind: "meet";
+  on: [string, string];
+  choose: Choice[];
 }
 export interface Segment extends Base {
   kind: "segment";
@@ -39,13 +42,6 @@ export interface LineEnd extends Base {
   kind: "end";
   line: string;
 }
-/** Where a circle meets a line, on the far side of a given point of the line. */
-export interface CircleLinePoint extends Base {
-  kind: "circleLine";
-  circle: string;
-  line: string;
-  beyond: string;
-}
 export interface Circle extends Base {
   kind: "circle";
   center: string;
@@ -58,8 +54,7 @@ export interface Triangle extends Base {
 
 export type GeoObject =
   | FreePoint
-  | IntersectionPoint
-  | CircleLinePoint
+  | MeetPoint
   | Segment
   | Extension
   | LineEnd
@@ -68,7 +63,92 @@ export type GeoObject =
 
 /** Objects that are points in the figure. */
 export const isPoint = (o: GeoObject): boolean =>
-  o.kind === "point" || o.kind === "intersection" || o.kind === "circleLine" || o.kind === "end";
+  o.kind === "point" || o.kind === "meet" || o.kind === "end";
+
+/** Whether a point lies on a circle: the point it is drawn through, or a point where it meets something. */
+export const liesOn = (objects: GeoObject[], point: string, circle: Circle): boolean =>
+  circle.through === point || objects.some((o) => o.id === point && o.kind === "meet" && o.on.includes(circle.id));
+
+// ---- Choosing among meeting points ---------------------------------------------------
+// Each choice is a filter on the points where two objects meet. Adding one is one entry here
+// (and a way to ask for it in the API). A choice must keep choosing the same point while the
+// figure changes continuously: sides and order along a line do; distance alone may not.
+
+export type Choice =
+  /** On the left of the directed line from → to, on screen. */
+  | { kind: "leftOf"; from: string; to: string }
+  /** On the line, past this point (in the line's own direction). */
+  | { kind: "beyond"; point: string }
+  /** Not this point: the other meeting point. */
+  | { kind: "otherThan"; point: string };
+
+/** A straight line through a, in direction u (unit). */
+export interface Line {
+  a: Vec;
+  u: Vec;
+}
+
+type ChoiceOf<K extends Choice["kind"]> = Extract<Choice, { kind: K }>;
+interface ChoiceRule<K extends Choice["kind"]> {
+  /** The points it refers to. */
+  points(c: ChoiceOf<K>): string[];
+  /** It only makes sense along a line (one of the two objects must be one). */
+  needsLine?: boolean;
+  keeps(q: Vec, c: ChoiceOf<K>, at: (id: string) => Vec, line?: Line): boolean;
+  /** The same choice, with points renamed (when a proposition is reused). */
+  rename(c: ChoiceOf<K>, n: (id: string) => string): ChoiceOf<K>;
+}
+
+const along = (l: Line, p: Vec) => (p.x - l.a.x) * l.u.x + (p.y - l.a.y) * l.u.y;
+
+export const CHOICES: { [K in Choice["kind"]]: ChoiceRule<K> } = {
+  leftOf: {
+    points: (c) => [c.from, c.to],
+    keeps: (q, c, at) => isLeftOf(q, at(c.from), at(c.to)),
+    rename: (c, n) => ({ ...c, from: n(c.from), to: n(c.to) }),
+  },
+  beyond: {
+    points: (c) => [c.point],
+    needsLine: true,
+    keeps: (q, c, at, line) => !!line && along(line, q) > along(line, at(c.point)) + 1e-9,
+    rename: (c, n) => ({ ...c, point: n(c.point) }),
+  },
+  otherThan: {
+    points: (c) => [c.point],
+    keeps: (q, c, at) => dist(q, at(c.point)) > 1e-6,
+    rename: (c, n) => ({ ...c, point: n(c.point) }),
+  },
+};
+
+const rule = (c: Choice) => CHOICES[c.kind] as unknown as ChoiceRule<Choice["kind"]>;
+export const choicePoints = (c: Choice): string[] => rule(c).points(c as never);
+export const choiceNeedsLine = (c: Choice): boolean => !!rule(c).needsLine;
+export const renameChoice = (c: Choice, n: (id: string) => string): Choice => rule(c).rename(c as never, n);
+
+/** Where two shapes meet, and the line among them (for choices along it). */
+export function meetingPoints(s1: Shape | null | undefined, s2: Shape | null | undefined): { points: Vec[]; line?: Line } | null {
+  const asLine = (s: Shape): Line | null =>
+    (s.kind === "segment" || s.kind === "ray") && dist(s.a, s.b) > 1e-9 ? { a: s.a, u: scale(sub(s.b, s.a), 1 / dist(s.a, s.b)) } : null;
+  if (!s1 || !s2) return null;
+  if (s1.kind === "circle" && s2.kind === "circle") return { points: circleCircle(s1.c, s1.r, s2.c, s2.r) };
+  const [c, l] = s1.kind === "circle" ? [s1, s2] : [s2, s1];
+  const line = c.kind === "circle" ? asLine(l) : null;
+  if (c.kind !== "circle" || !line) return null;
+  return { points: circleLine(c.c, c.r, line.a, line.u).map((t) => add(line.a, scale(line.u, t))), line };
+}
+
+/** The meeting points a point's choices leave, in a scene being built. */
+export function chosen(o: MeetPoint, scene: Scene): Vec[] | null {
+  const m = meetingPoints(scene.get(o.on[0]), scene.get(o.on[1]));
+  if (!m) return null;
+  const at = (id: string) => {
+    const s = scene.get(id);
+    if (s?.kind !== "point") throw new Error(`no point ${id}`);
+    return s.p;
+  };
+  if (o.choose.some((c) => choicePoints(c).some((p) => scene.get(p)?.kind !== "point"))) return null;
+  return m.points.filter((q) => o.choose.every((c) => rule(c).keeps(q, c as never, at, m.line)));
+}
 
 // ---- Steps -----------------------------------------------------------------
 
@@ -83,6 +163,15 @@ export interface Equality {
   left: string;
   right: string;
 }
+
+/**
+ * Why a claim holds, found and checked by the builder: two radii of one circle (Def. 15), or the
+ * equalities it follows from (C.N. 1: both equal to the same thing; C.N. 3: the whole and the
+ * part taken away), among the claims made before and the conclusions of reused propositions.
+ */
+export type Grounds =
+  | { kind: "radii"; circle: string; center: string }
+  | { kind: "equalities"; facts: Equality[] };
 
 export interface Equilateral {
   kind: "equilateral";
@@ -103,7 +192,15 @@ export type Step =
   | { kind: "given"; objects: string[]; justification: Justification }
   | { kind: "construct"; objects: string[]; justification: Justification }
   | { kind: "let"; objects: string[]; justification: Justification }
-  | { kind: "claim"; claim: Equality; because?: string; objects: string[]; justification: Justification }
+  | {
+      kind: "claim";
+      claim: Equality;
+      /** How the author wrote the two segments ("CA" for the segment AC). */
+      written: [string, string];
+      grounds?: Grounds;
+      objects: string[];
+      justification: Justification;
+    }
   | {
       kind: "apply";
       /** The proposition reused as this one step. */
@@ -180,7 +277,7 @@ export type Scene = Map<string, Shape | null>;
  * Compute every object's shape from the positions of the free points.
  * Free points missing from `free` keep their initial position.
  */
-export function evaluate(model: ProofModel, free: Record<string, Vec> = {}): Scene {
+export function evaluate(model: Pick<ProofModel, "objects">, free: Record<string, Vec> = {}): Scene {
   const scene: Scene = new Map();
   const pt = (id: string): Vec | null => {
     const s = scene.get(id);
@@ -204,17 +301,9 @@ export function evaluate(model: ProofModel, free: Record<string, Vec> = {}): Sce
         scene.set(o.id, c && t ? { kind: "circle", c, r: dist(c, t) } : null);
         break;
       }
-      case "intersection": {
-        const c1 = scene.get(o.circles[0]);
-        const c2 = scene.get(o.circles[1]);
-        const from = pt(o.leftOf.from);
-        const to = pt(o.leftOf.to);
-        if (c1?.kind !== "circle" || c2?.kind !== "circle" || !from || !to) {
-          scene.set(o.id, null);
-          break;
-        }
-        const p = circleCircle(c1.c, c1.r, c2.c, c2.r).find((q) => isLeftOf(q, from, to));
-        scene.set(o.id, p ? { kind: "point", p } : null);
+      case "meet": {
+        const left = chosen(o, scene);
+        scene.set(o.id, left?.length ? { kind: "point", p: left[0] } : null);
         break;
       }
       case "triangle": {
@@ -229,20 +318,6 @@ export function evaluate(model: ProofModel, free: Record<string, Vec> = {}): Sce
         scene.set(o.id, a && b && dist(a, b) > 1e-9 ? { kind: "ray", a, b, end: b } : null);
         break;
       }
-      case "circleLine": {
-        const c = scene.get(o.circle);
-        const line = scene.get(o.line);
-        const beyond = pt(o.beyond);
-        if (c?.kind !== "circle" || !line || (line.kind !== "ray" && line.kind !== "segment") || !beyond) {
-          scene.set(o.id, null);
-          break;
-        }
-        const u = scale(sub(line.b, line.a), 1 / dist(line.a, line.b));
-        const tBeyond = (beyond.x - line.a.x) * u.x + (beyond.y - line.a.y) * u.y;
-        const t = circleLine(c.c, c.r, line.a, u).find((t) => t > tBeyond + 1e-9);
-        scene.set(o.id, t === undefined ? null : { kind: "point", p: add(line.a, scale(u, t)) });
-        break;
-      }
       case "end":
         break; // below
     }
@@ -254,7 +329,7 @@ export function evaluate(model: ProofModel, free: Record<string, Vec> = {}): Sce
     const ray = scene.get(o.id);
     if (ray?.kind !== "ray") continue;
     const u = scale(sub(ray.b, ray.a), 1 / dist(ray.a, ray.b));
-    const onLine = [o.through, ...model.objects.filter((p) => p.kind === "circleLine" && p.line === o.id).map((p) => p.id)];
+    const onLine = [o.through, ...model.objects.filter((p) => p.kind === "meet" && p.on.includes(o.id)).map((p) => p.id)];
     const tMax = Math.max(...onLine.map(pt).map((p) => (p ? (p.x - ray.a.x) * u.x + (p.y - ray.a.y) * u.y : 0)));
     ray.end = add(ray.a, scale(u, tMax + LINE_OVERSHOOT));
   }

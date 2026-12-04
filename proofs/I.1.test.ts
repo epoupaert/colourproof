@@ -93,14 +93,14 @@ describe("builder errors", () => {
 
   it("rejects unknown points and circles", () => {
     expect(() => start().construct(circle("Z").through("A").as("γ"), by("x"))).toThrow(/Unknown point Z/);
-    expect(() => start().let(point("C").on("α").on("β").above("AB"), by("x"))).toThrow(/Unknown object α/);
+    expect(() => start().let(point("C").on("α").on("β").leftOf("AB"), by("x"))).toThrow(/Unknown object α/);
   });
 
   it("asks which intersection to take", () => {
     const b = start()
       .construct(circle("A").through("B").as("α"), by("x"))
       .construct(circle("B").through("A").as("β"), by("x"));
-    expect(() => b.let(point("C").on("α").on("β"), by("x"))).toThrow(/above/);
+    expect(() => b.let(point("C").on("α").on("β"), by("x"))).toThrow(/meet in 2 points; say which, e\.g\. \.leftOf/);
   });
 
   it("rejects duplicate names", () => {

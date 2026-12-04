@@ -1,12 +1,21 @@
 // The fluent API used to write a proof. It builds a ProofModel (plain data).
 
-import { vec } from "./geometry";
+import { dist, vec } from "./geometry";
 import {
+  choiceNeedsLine,
+  choicePoints,
+  chosen,
+  evaluate,
   isPoint,
+  liesOn,
+  renameChoice,
+  type Choice,
+  type Circle,
   type Conclusion,
   type Equality,
   type Equilateral,
   type GeoObject,
+  type Grounds,
   type Justification,
   type PlacedEqual,
   type ProofModel,
@@ -37,28 +46,37 @@ export class CircleSpec {
   }
 }
 
+/**
+ * A point where two objects meet: `point("C").on("α").on("β").leftOf("AB")`. When they meet in
+ * several points, choices say which one (each is an entry of CHOICES in the model).
+ */
 export class PointSpec {
   readonly kind = "point";
   constructor(
     readonly name: string,
     readonly onObjects: readonly string[] = [],
-    readonly leftOfSegment?: string,
-    readonly beyondPoint?: string,
+    readonly choices: readonly Choice[] = [],
   ) {}
   /** The point lies on this circle or line. */
   on(id: string): PointSpec {
-    return new PointSpec(this.name, [...this.onObjects, id], this.leftOfSegment, this.beyondPoint);
+    return new PointSpec(this.name, [...this.onObjects, id], this.choices);
   }
-  /**
-   * Of two circles' intersections, take the one on the left of the directed segment
-   * (visually above it when the segment runs left to right).
-   */
-  above(segment: string): PointSpec {
-    return new PointSpec(this.name, this.onObjects, segment, this.beyondPoint);
+  /** Any choice, including ones without a method of their own. */
+  where(choice: Choice): PointSpec {
+    return new PointSpec(this.name, this.onObjects, [...this.choices, choice]);
   }
-  /** Where a circle meets a line: take the meeting point on the line past this point. */
+  /** The one on the left of the direction A → B ("AB"), on screen. */
+  leftOf(direction: string): PointSpec {
+    const [from, to] = [...direction];
+    return this.where({ kind: "leftOf", from, to });
+  }
+  /** The one on the line past this point. */
   beyond(point: string): PointSpec {
-    return new PointSpec(this.name, this.onObjects, this.leftOfSegment, point);
+    return this.where({ kind: "beyond", point });
+  }
+  /** The one that is not this point. */
+  otherThan(point: string): PointSpec {
+    return this.where({ kind: "otherThan", point });
   }
 }
 
@@ -181,44 +199,34 @@ class ProofBuilder {
     return this;
   }
 
+  /** Name a point where two objects meet. Exactly one meeting point must be left by the choices. */
   let(spec: PointSpec, justification: Justification): this {
     const at = this.steps.length;
-    if (spec.onObjects.length !== 2) throw new Error(`let ${spec.name}: a point must be on exactly two objects`);
-    const on = spec.onObjects.map((id) => {
-      const o = this.find(id);
-      if (!o) throw new Error(`Unknown object ${id}`);
-      return o;
-    });
-    const circles = on.filter((o) => o.kind === "circle");
-    const lines = on.filter((o) => o.kind === "extension" || o.kind === "segment");
-
-    if (circles.length === 2) {
-      if (!spec.leftOfSegment) throw new Error(`let ${spec.name}: say which intersection with .above(segment)`);
-      this.segmentByName(spec.leftOfSegment);
-      // The segment's name gives the direction, e.g. "AB" means A → B.
-      const [from, to] = spec.leftOfSegment.split("") as [string, string];
-      this.add({
-        kind: "intersection",
-        id: spec.name,
-        introducedAt: at,
-        circles: [circles[0].id, circles[1].id],
-        leftOf: { from, to },
-      });
-    } else if (circles.length === 1 && lines.length === 1) {
-      if (!spec.beyondPoint) throw new Error(`let ${spec.name}: say which meeting point with .beyond(point)`);
-      this.expectPoint(spec.beyondPoint);
-      this.add({
-        kind: "circleLine",
-        id: spec.name,
-        introducedAt: at,
-        circle: circles[0].id,
-        line: lines[0].id,
-        beyond: spec.beyondPoint,
-      });
-    } else {
-      throw new Error(`let ${spec.name}: a point must be on two circles, or on a circle and a line`);
+    const name = spec.name;
+    if (spec.onObjects.length !== 2) throw new Error(`let ${name}: a point must be on exactly two objects`);
+    const on = spec.onObjects.map((id) => this.findCurve(id)) as [GeoObject, GeoObject];
+    const circles = on.filter((o) => o.kind === "circle").length;
+    if (circles === 0) throw new Error(`let ${name}: two straight lines meeting is not supported yet`);
+    for (const c of spec.choices) {
+      choicePoints(c).forEach((p) => this.expectPoint(p));
+      if (choiceNeedsLine(c) && circles === 2) throw new Error(`let ${name}: .${c.kind}() needs a line among ${spec.onObjects.join(" and ")}`);
     }
-    this.steps.push({ kind: "let", objects: [spec.name], justification });
+    const point: GeoObject = { kind: "meet", id: name, introducedAt: at, on: [on[0].id, on[1].id], choose: [...spec.choices] };
+    this.add(point);
+
+    // Checked on the figure as the author places it: exactly one meeting point must be left.
+    const scene = evaluate({ objects: this.objects });
+    const left = chosen(point, scene) ?? [];
+    const where = `${spec.onObjects.join(" and ")} meet`;
+    if (left.length !== 1) {
+      const all = chosen({ ...point, choose: [] }, scene)?.length ?? 0;
+      const hint = circles === 2 ? `e.g. .leftOf("${this.firstSegmentName()}")` : `e.g. .beyond(point)`;
+      if (left.length > 1) throw new Error(`let ${name}: ${where} in ${left.length} points; say which, ${hint}`);
+      throw new Error(
+        all ? `let ${name}: no point where ${where} is left by the choices` : `let ${name}: ${where} nowhere in the figure as placed`,
+      );
+    }
+    this.steps.push({ kind: "let", objects: [name], justification });
     return this;
   }
 
@@ -294,13 +302,13 @@ class ProofBuilder {
           this.add({ ...o, id: full[o.id], center: name(o.center), through: name(o.through), introducedAt: at, helper: true });
           break;
         }
-        case "intersection": {
+        case "meet": {
           this.add({
             ...o,
             id: name(o.id),
             introducedAt: at,
-            circles: [name(o.circles[0]), name(o.circles[1])],
-            leftOf: { from: name(o.leftOf.from), to: name(o.leftOf.to) },
+            on: [name(o.on[0]), name(o.on[1])],
+            choose: o.choose.map((c) => renameChoice(c, name)),
           });
           created.push(name(o.id));
           break;
@@ -333,12 +341,97 @@ class ProofBuilder {
     return this;
   }
 
-  /** Claim two segments are equal. Segments never drawn (e.g. BG) are added as overlays. */
-  claim(claim: Equality, justification: Justification, options: { because?: string } = {}): this {
+  /**
+   * Claim two segments are equal. Segments never drawn (e.g. BG) are added as overlays. Why it
+   * holds is found from the reason and checked: see `ground`.
+   */
+  claim(claim: Equality, justification: Justification): this {
     const at = this.steps.length;
-    const objects = [claim.left, claim.right].map((n) => this.findSegment(n)?.id ?? this.addOverlay(n, at));
-    this.steps.push({ kind: "claim", claim, because: options.because, objects, justification });
+    const written: [string, string] = [claim.left, claim.right];
+    const [left, right] = written.map((n) => this.findSegment(n)?.id ?? this.addOverlay(n, at));
+    const eq: Equality = { kind: "eq", left, right };
+    const grounds = this.ground(eq, justification, written);
+    this.steps.push({ kind: "claim", claim: eq, written, ...(grounds ? { grounds } : {}), objects: [left, right], justification });
     return this;
+  }
+
+  /** Equalities established so far: earlier claims, and what reused propositions conclude. */
+  private established(): Equality[] {
+    const facts: Equality[] = [];
+    for (const s of this.steps) {
+      if (s.kind === "claim") facts.push(s.claim);
+      if (s.kind === "apply" && s.proof.conclusion.kind === "equilateral") {
+        const [a, b, c] = s.proof.conclusion.vertices.map((v) => s.renaming[v]);
+        const sides = [[a, b], [a, c], [b, c]].map(([x, y]) => this.findSegment(x + y)?.id);
+        if (sides.every(Boolean)) {
+          const [ab, ac, bc] = sides as string[];
+          facts.push({ kind: "eq", left: ac, right: bc }, { kind: "eq", left: ab, right: ac }, { kind: "eq", left: ab, right: bc });
+        }
+      }
+    }
+    return facts;
+  }
+
+  /**
+   * Why a claim holds, by its reason: Def. 15, two radii of one circle; C.N. 1, both equal to the
+   * same thing; C.N. 3, equals taken from equals. Throws when the reason doesn't fit.
+   */
+  private ground(eq: Equality, j: Justification, written: [string, string]): Grounds | undefined {
+    if (j.kind !== "by") return undefined;
+    const claimed = `claim ${written.join(" = ")} by ${j.ref}`;
+    const ends = (id: string) => this.segmentByName(id).ends;
+    const facts = this.established();
+
+    if (j.ref === "Def. 15") {
+      const [l, r] = [ends(eq.left), ends(eq.right)];
+      for (const o of this.objects) {
+        if (o.kind !== "circle") continue;
+        const radius = (e: [string, string]) =>
+          (e[0] === o.center && liesOn(this.objects, e[1], o as Circle)) || (e[1] === o.center && liesOn(this.objects, e[0], o as Circle));
+        if (radius(l) && radius(r)) return { kind: "radii", circle: o.id, center: o.center };
+      }
+      throw new Error(`${claimed}: ${written[0]} and ${written[1]} are not radii of one circle`);
+    }
+
+    if (j.ref === "C.N. 1") {
+      const to = (x: string) => facts.flatMap((f) => (f.left === x ? [f.right] : f.right === x ? [f.left] : []));
+      const common = to(eq.left).find((x) => to(eq.right).includes(x));
+      if (!common) throw new Error(`${claimed}: nothing established is equal to both`);
+      return {
+        kind: "equalities",
+        facts: [{ kind: "eq", left: eq.left, right: common }, { kind: "eq", left: eq.right, right: common }],
+      };
+    }
+
+    if (j.ref === "C.N. 3") {
+      // The remainder of a whole XZ once the part XY is taken away: YZ, with Y between X and Z.
+      const scene = evaluate({ objects: this.objects });
+      const at = (p: string) => {
+        const s = scene.get(p);
+        return s?.kind === "point" ? s.p : null;
+      };
+      const remainder = (whole: string, part: string, rest: string) => {
+        const [w, p, r] = [ends(whole), ends(part), ends(rest)];
+        const x = w.find((e) => p.includes(e));
+        if (!x) return false;
+        const z = w.find((e) => e !== x)!;
+        const y = p.find((e) => e !== x)!;
+        if (!(r.includes(y) && r.includes(z))) return false;
+        const [X, Y, Z] = [at(x), at(y), at(z)];
+        return !!X && !!Y && !!Z && Math.abs(dist(X, Y) + dist(Y, Z) - dist(X, Z)) < 1e-6 * Math.max(1, dist(X, Z));
+      };
+      const both = (f: Equality): [string, string][] => [[f.left, f.right], [f.right, f.left]];
+      for (const whole of facts) for (const [w1, w2] of both(whole)) {
+        for (const part of facts) for (const [p1, p2] of both(part)) {
+          if (part === whole) continue;
+          if (remainder(w1, p1, eq.left) && remainder(w2, p2, eq.right)) {
+            return { kind: "equalities", facts: [{ kind: "eq", left: w1, right: w2 }, { kind: "eq", left: p1, right: p2 }] };
+          }
+        }
+      }
+      throw new Error(`${claimed}: no equals taken from equals leave ${written[0]} and ${written[1]}`);
+    }
+    return undefined;
   }
 
   /** Conclude the problem (quod erat faciendum) and return the finished model. */
@@ -372,6 +465,18 @@ class ProofBuilder {
 
   private find(id: string): GeoObject | undefined {
     return this.objects.find((o) => o.id === id);
+  }
+
+  /** A circle by its name, or a line by its two points in either order ("DF" or "FD"). */
+  private findCurve(id: string): GeoObject {
+    const o = this.find(id) ?? this.findSegment(id) ?? this.find([...id].reverse().join(""));
+    if (!o || (o.kind !== "circle" && o.kind !== "segment" && o.kind !== "extension")) throw new Error(`Unknown object ${id}`);
+    return o;
+  }
+
+  /** For error hints: a segment's name, as an example. */
+  private firstSegmentName(): string {
+    return this.objects.find((o) => o.kind === "segment")?.id ?? "AB";
   }
 
   private expectPoint(id: string): void {
