@@ -272,3 +272,32 @@ figures. The gap rule (letters between the curves through their point) plus the 
 for now; but dragging *C* in I.2 can still put its letter on *δ*, which passes near *C* without going
 through it. A placement that also avoids nearby curves (and other letters) is a requirement for the
 figure in general, to do before figures get busier, not an optimisation for crowded ones.
+
+# Learnings from the small text round
+
+Two changes to the written proof, both making the text itself a way into the figure.
+
+## What changed
+
+- **The continuity footnote is gone.** "\* Euclid takes this for granted; it rests on continuity." said
+  less than the slip under the *Unstated* chip, and in a second place. The chip now reads "Unstated",
+  with no asterisk; the slip is the one place that explains the gap.
+- **Equals signs point at their pair.** Hovering the "=" in "*DL* = *DG*" lights both sides (with their
+  tick marks) and marks both names in the text: the sign shows the claim, the names show the objects.
+  It works in the claims, in the reasons ("since *DL* = *DG* and *DA* = *DB*", found by a sign between two
+  names), in C.N. 1's step, and on a sheet with the reusing proof's names. A tap shows the pair on touch;
+  a screen reader reads "*DL* equals *DG*".
+
+## What this taught us
+
+- **Pairwise, not the whole chain.** Lighting everything already known to be equal (*AL*, *BG*, *BC*) was
+  considered and set aside: it would bring back the crowding the statement hover had. One sign, one pair.
+- **An explanation belongs in one place.** Once the slips existed, the footnote was a second, weaker copy.
+- **A run can carry meaning without being a name.** The sign stays plain text in the model (`{ text, eq }`),
+  so everything that reads text still works; only the page and the renaming of reused proofs look at `eq`.
+- **"Pointed at" is a set, not one object.** Generalising it to a list was all the highlighting needed.
+
+## Still rough
+
+- The conclusion ("*AL* is placed equal to *BC*") has no sign to point at; its button lights it instead.
+- No way back from the figure: hovering a tick mark doesn't find its claim (small targets; set aside).
