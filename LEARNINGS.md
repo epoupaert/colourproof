@@ -471,3 +471,39 @@ I.2 on *A*, *C*, *F*, which runs I.1 inside it.
 - "*AB* the greater" is assumed, not enforced: drag *CF* longer and *E* falls beyond *B*.
 - The second given line is *CF*, where Heath writes just *C*: lines are named by two points.
 - Sheets open one level: on the I.2 sheet in I.3, the I.1 chip cannot be opened.
+
+# Learnings from the contents page
+
+Three propositions fitted a row of pills; forty-eight won't. Book I now opens as a contents page
+from the header, and the page remembers which propositions the reader has finished.
+
+## What changed
+
+- **Readers before features.** We named who comes to the page: high-school students, adult
+  learners, teachers, players, admirers of Byrne, people arriving by a link, perhaps sceptics. The
+  values are learning, play, beauty and curiosity.
+- **Progress is kept:** a proposition counts as finished when its last step is reached. Stored in
+  the browser, and the reader can clear it.
+- **The contents page:** Book I as a grid of small figures, by section. Finished ones are in
+  colour, the others in ink until pointed at, and the ones not yet built are empty plates with
+  their titles. The current one wears the red disc.
+- **A called proposition is one step on the page.** At I.3's step 2, I.2's circle δ spread across
+  the whole figure. Now the page shows only what a call gives (*AD*); how it is done is on its sheet.
+- **Hints come back.** "Drag the points" and "press ← →" used to go forever once done. Now they fade
+  when done and return on the next proposition.
+
+## What this taught us
+
+- **A teenager is not an adult learner.** For young readers, looking nice and being playful
+  matters as much as being clear. Coloured thumbnails that fill in as you go serve both.
+- **Don't claim how often people do things without data.** Guessing "carry on" versus "jump to" was
+  unfounded. Starting from who the readers are was the better ground.
+- **A rule that holds at every level beats a judgement of size.** Showing a call's insides faintly
+  looked fine for I.1 inside I.2, and swamped I.3. "One call, one step" needs no tuning.
+- **Learning to use a page is not learned once.** Readers come back after a while, and arrive at a
+  new proposition with a new figure. A reminder each time costs one line.
+
+## Still rough
+
+- Nothing says "next" at the end of a proof, or which later propositions use this one.
+- Progress lives in one browser only.
