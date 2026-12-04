@@ -437,3 +437,37 @@ back named *D*. Each time the figure is computed, I.2 runs I.1 on the current *A
   test of a general match.
 - **Solve problems when they show up, not before.** An "orientation" capability was added for a
   mismatch no proof has hit yet, and taken out again.
+
+# Learnings from I.3: a call inside a call
+
+I.3 cuts off from the greater of two lines a line equal to the less. It calls I.2 to place *AD*
+equal to *CF* at *A*, and I.2 calls I.1 in turn. Nothing is copied at any level: the figure runs
+I.2 on *A*, *C*, *F*, which runs I.1 inside it.
+
+## What changed
+
+- **Matching I.2's kind of conclusion.** The request is written as I.2 concludes it,
+  `segment("A", "D").from("A").equals("CF")`; *A* is the point it takes, *CF* its line in the order
+  written, *D* the end it gives back.
+- **A third conclusion, "cut off":** `segment("A", "E").on("AB").equals("CF")`, in both wordings.
+- **A call's insides are drawn when opened:** its points, lines and triangle, not only its circles.
+- **Names inside a call don't clash.** I.2's *D*, *E*, *F* would collide with I.3's own; they become
+  *H*, *K*, *L* (Euclid's alphabet, no *I* or *J*), in the figure and in the sheet's text alike.
+  They are chosen once the proof is complete, since I.3 names *E* only after the call.
+
+## What this taught us
+
+- **Calling composes; copying wouldn't have.** Nesting needed no new idea: a call's scene holds its
+  own calls' scenes under longer prefixes ("I.2/I.1/α").
+- **Ids and names are two things.** The scene needs unique ids ("I.2/D"); the reader needs letters.
+  Keeping both, side by side, let each be right without bending the other.
+- **The next real case drives the general case.** Generalising the match for I.2, because I.3
+  needed it, was small; designing it for every future proposition up front would not have been.
+- **Check the figure, not just the numbers.** The tests passed with a layout where *G* sat on *F*;
+  only looking at the sheet showed it. A small search over layouts found one that keeps points apart.
+
+## Still rough
+
+- "*AB* the greater" is assumed, not enforced: drag *CF* longer and *E* falls beyond *B*.
+- The second given line is *CF*, where Heath writes just *C*: lines are named by two points.
+- Sheets open one level: on the I.2 sheet in I.3, the I.1 chip cannot be opened.
