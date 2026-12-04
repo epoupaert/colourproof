@@ -2,7 +2,8 @@ import "./style.css";
 import { PROOFS } from "../proofs";
 import { createFigure, frameFor, HOME, sameCamera, tones, VIEW, type Box, type Camera, type Tone, type View } from "./figure";
 import { dist, type Vec } from "./geometry";
-import { conclusionSegments, evaluate, isFree, placeAlong, placePolar, type ProofModel, type Scene } from "./model";
+import { conclusionSegments, evaluate, holds, isFree, placeAlong, placePolar, type ProofModel, type Scene } from "./model";
+import { register } from "./registry";
 import { dragHint, eyebrow, prose, type ProseStep, type Reused, type Run } from "./prose";
 import { REFERENCES, UNSTATED, type Reference } from "./references";
 import { WORDINGS, type WordingId } from "./wordings";
@@ -809,12 +810,36 @@ function mount(model: ProofModel, kept?: Kept): Mounted {
   const pairs = model.objects.flatMap((o) =>
     o.kind === "segment" && !o.overlay && o.ends.every((p) => freeIds.has(p)) ? [o] : [],
   );
+  // Nor can it be built when a hypothesis no longer holds: its own (I.3: AB the greater), or one of a
+  // proposition it calls (I.9 needs AD shorter than AC for I.3), named as the reader sees them.
+  const hypotheses = [
+    ...(model.steps[0].kind === "given" ? (model.steps[0].hypotheses ?? []) : []).map((h) => ({ h, by: null as string | null, at: 0, label: (id: string) => id })),
+    ...model.steps.flatMap((s, at) => {
+      if (s.kind !== "apply") return [];
+      const n = (id: string) => s.renaming[id] ?? id;
+      return register(s.proof).capabilities.requires.map((r) => ({
+        h: { kind: "greater" as const, greater: n(r.greater), less: n(r.less) },
+        by: s.proof.id,
+        at,
+        label: (id: string) => (id === n(r.greater) ? (s.names[r.greater] ?? id) : (s.names[r.less] ?? id)),
+      }));
+    }),
+  ];
   const notice = el("notice");
-  const clash = (scene: Scene) =>
-    pairs.find((seg) => {
+  /** Why the figure cannot be built as dragged, if it cannot, and how far it can still be drawn. */
+  const blocked = (scene: Scene): { why: string; reach: number } | null => {
+    const seg = pairs.find((seg) => {
       const [pa, pb] = seg.ends.map((p) => scene.get(p));
       return pa?.kind === "point" && pb?.kind === "point" && dist(pa.p, pb.p) < 10;
     });
+    if (seg) return { why: `${seg.ends[0]} sits on ${seg.ends[1]}, so there is no line ${seg.id} to build on. Drag them apart.`, reach: 0 };
+    const broken = hypotheses.find(({ h }) => !holds(h, scene));
+    if (!broken) return null;
+    const [g, l] = [broken.label(broken.h.greater), broken.label(broken.h.less)];
+    const who = broken.by ? `${broken.by}, used here,` : "the proof";
+    // Drawn up to the step before the proposition that needs it, so both lines are there to see.
+    return { why: `${l} is now longer than ${g}, but ${who} needs ${g} to be the greater. Drag them back.`, reach: Math.max(broken.at - 1, 0) };
+  };
 
   // ---- Wiring --------------------------------------------------------------------
 
@@ -840,10 +865,10 @@ function mount(model: ProofModel, kept?: Kept): Mounted {
     if (state.step === END) markFinished(model.id);
     const scene = evaluate(model, state.free);
     const focus = state.hover ?? state.step;
-    const stuck = clash(scene);
+    const stuck = blocked(scene);
     // Hovering a later step previews it. On the statement, and when the figure can't be built, only
     // what is given is drawn.
-    const reach = stuck ? 0 : Math.min(Math.max(state.step, state.hover ?? -1, 0), last);
+    const reach = Math.min(Math.max(state.step, state.hover ?? -1, 0), last, stuck ? stuck.reach : Infinity);
     const pointed = state.pointed;
     const fromText = pointed?.from === "text";
     const plusPointed = (ids: Iterable<string>) => new Set([...ids, ...(pointed?.ids ?? [])]);
@@ -882,13 +907,10 @@ function mount(model: ProofModel, kept?: Kept): Mounted {
         tones: L.tones,
       });
       S.notice.hidden = !stuck;
-      if (stuck) S.notice.textContent = `${stuck.ends[0]} sits on ${stuck.ends[1]}, so there is no line ${stuck.id} to build on. Drag them apart.`;
+      if (stuck) S.notice.textContent = stuck.why;
     }
     notice.hidden = !stuck;
-    if (stuck) {
-      const [a, b] = stuck.ends;
-      notice.textContent = `${a} sits on ${b}, so there is no line ${stuck.id} to build on. Drag them apart.`;
-    }
+    if (stuck) notice.textContent = stuck.why;
     // What is pointed at: every place the text names it.
     for (const node of mentionNodes()) node.classList.toggle("is-pointed", !!pointed?.ids.includes(node.dataset.ref ?? ""));
     renderProof();

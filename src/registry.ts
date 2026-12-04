@@ -1,7 +1,7 @@
 // Every proof, once, with what it can do worked out from its model. Another proof reuses one by
 // calling it, not by copying it: its recipe is `evaluate`, run on the caller's points.
 
-import { evaluate, type Equality, type GeoObject, type ProofModel, type Scene } from "./model";
+import { evaluate, type Equality, type GeoObject, type Greater, type ProofModel, type Scene } from "./model";
 import type { Vec } from "./geometry";
 
 /** What a proof takes, what it gives back, and what it establishes, in its own names. */
@@ -25,6 +25,11 @@ export interface Capabilities {
    * alone it takes the one on the left of `line`, in that direction.
    */
   open: { point: string; side: { line: [string, string] } }[];
+  /**
+   * What must hold for it to go through: its hypotheses (I.3: AB the greater), and those of the
+   * propositions it calls, in its own names (I.9 needs AD shorter than AC, for I.3).
+   */
+  requires: Greater[];
 }
 
 export interface Registered {
@@ -110,5 +115,11 @@ function capabilitiesOf(proof: ProofModel): Capabilities {
     const { from, to } = o.choose[0];
     return given.some((e) => e.includes(from) && e.includes(to)) ? [{ point: id, side: { line: [from, to] as [string, string] } }] : [];
   });
-  return { takes, inputs, gives, facts, open };
+  const own = proof.steps[0].kind === "given" ? (proof.steps[0].hypotheses ?? []) : [];
+  const called = proof.steps.flatMap((s) => {
+    if (s.kind !== "apply") return [];
+    const n = (id: string) => s.renaming[id] ?? id;
+    return register(s.proof).capabilities.requires.map((r): Greater => ({ kind: "greater", greater: n(r.greater), less: n(r.less) }));
+  });
+  return { takes, inputs, gives, facts, open, requires: [...own, ...called] };
 }

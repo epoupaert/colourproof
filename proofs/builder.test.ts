@@ -2,9 +2,12 @@
 // grounds are found and checked instead of written out.
 
 import { describe, expect, it } from "vitest";
-import { assumed, by, circle, CN, Def, eq, extend, point, Post, proof, segment, triangle } from "../src/api";
+import { angle, assumed, atRandom, by, circle, CN, Def, eq, extend, greater, point, Post, proof, segment, triangle } from "../src/api";
+import { register } from "../src/registry";
+import I9 from "./I.9";
 import { plain, prose } from "../src/prose";
 import I2 from "./I.2";
+import I3 from "./I.3";
 
 /** A on the left, B on the right: the two circles of I.1 meet above and below AB. */
 const twoCircles = () =>
@@ -141,5 +144,29 @@ describe("layout and conclusions", () => {
       by("Post. 9");
     };
     expect(typeof never).toBe("function");
+  });
+});
+
+describe("hypotheses", () => {
+  const two = (cf: [number, number]) =>
+    proof("t", { title: "test" }).layout({ A: [0, 0], B: [200, 0], C: [0, 100], F: cf });
+
+  it("checks a hypothesis on the figure as placed", () => {
+    expect(() => two([300, 100]).given([segment("A", "B"), segment("C", "F")], greater("AB", "CF"))).toThrow(/AB is not greater than CF/);
+    expect(() => two([100, 100]).given([segment("A", "B"), segment("C", "F")], greater("AB", "CF"))).not.toThrow();
+  });
+
+  it("passes a proposition's hypotheses on to whoever calls it, in the caller's names", () => {
+    expect(register(I3).capabilities.requires).toEqual([{ kind: "greater", greater: "AB", less: "CF" }]);
+    expect(register(I9).capabilities.requires).toEqual([{ kind: "greater", greater: "AC", less: "AD" }]);
+  });
+
+  it("refuses a call whose hypotheses the figure does not meet", () => {
+    // D taken beyond the length of AC: AD cannot be cut off from AC.
+    const b = proof("t", { title: "test" })
+      .layout({ A: [0, 0], B: [300, 300], C: [100, 0], D: [200, 200] })
+      .given(angle("B", "A", "C"))
+      .let(point("D").on("AB"), atRandom());
+    expect(() => b.construct(segment("A", "E").on("AC").equals("AD"), by(I3))).toThrow(/by\(I\.3\): it needs AC greater than AD/);
   });
 });

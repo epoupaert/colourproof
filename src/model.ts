@@ -407,6 +407,19 @@ export interface Congruent {
 
 export type Conclusion = Equilateral | PlacedEqual | CutOff | BisectedAngle | BisectedLine | Congruent;
 
+/** A hypothesis on the givens: one line greater than another (I.3: AB the greater, CF the less). */
+export interface Greater {
+  kind: "greater";
+  greater: string;
+  less: string;
+}
+
+/** Whether a hypothesis holds on a figure (a line that cannot be built holds nothing). */
+export function holds(h: Greater, scene: Scene): boolean {
+  const [g, l] = [scene.get(h.greater), scene.get(h.less)];
+  return g?.kind === "segment" && l?.kind === "segment" && dist(g.a, g.b) > dist(l.a, l.b);
+}
+
 /** What a coincidence rests on: an equality (AB = DE puts B on E), or both ends (BC on EF). */
 export type CoincidenceGrounds = { kind: "equal"; fact: Equality; written?: [string, string] } | { kind: "ends" };
 
@@ -418,6 +431,8 @@ export type Step =
       conditions?: Equality[];
       /** How the author wrote each condition's sides ("AC" for the segment CA). */
       written?: [string, string][];
+      /** What must hold for the proof to go through, and which the figure keeps to while dragged. */
+      hypotheses?: Greater[];
       justification: Justification;
     }
   /** "Let the triangle ABC be applied to DEF, A on D and AB on DE." */

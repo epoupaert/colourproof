@@ -6,6 +6,8 @@ import { register } from "./registry";
 import {
   ANGLE,
   displayNames,
+  holds,
+  type Greater,
   OUTSIDE,
   sameAngle,
   type Angle,
@@ -220,6 +222,8 @@ export const assumed = (reason: AssumptionName): Justification => ({ kind: "unst
 export const atRandom = (): Justification => ({ kind: "atRandom" });
 
 export const eq = (left: string, right: string): Equality => ({ kind: "eq", left, right });
+/** A hypothesis: the first line is greater than the second (I.3: `greater("AB", "CF")`). */
+export const greater = (line: string, than: string): Greater => ({ kind: "greater", greater: line, less: than });
 
 // ---- The builder -------------------------------------------------------------
 
@@ -253,8 +257,10 @@ class ProofBuilder {
    */
   given(
     specs: SegmentSpec | PointSpec | AngleSpec | TriangleSpec | (SegmentSpec | PointSpec | AngleSpec | TriangleSpec)[],
-    ...conditions: Equality[]
+    ...said: (Equality | Greater)[]
   ): this {
+    const conditions = said.filter((c): c is Equality => c.kind === "eq");
+    const hypotheses = said.filter((c): c is Greater => c.kind === "greater");
     const at = this.steps.length;
     const positions = this.positions;
     if (!positions) throw new Error("given: place the points first, with .layout({ A: [x, y], … })");
@@ -294,8 +300,17 @@ class ProofBuilder {
     for (const [c, h] of conditions.map((c, i) => [c, held[i]] as const)) {
       if (!this.measuresEqual(h, scene)) throw new Error(`given: ${c.left} = ${c.right} does not hold: no condition places a point to make it so`);
     }
+    // Hypotheses, by the lines they compare; they must hold on the figure as placed.
+    const assumed = hypotheses.map((h): Greater => ({ kind: "greater", greater: this.segmentByName(h.greater).id, less: this.segmentByName(h.less).id }));
+    for (const h of assumed) if (!holds(h, scene)) throw new Error(`layout: ${h.greater} is not greater than ${h.less}`);
     const written = conditions.map((c) => [c.left, c.right] as [string, string]);
-    this.steps.push({ kind: "given", objects: ids, ...(held.length ? { conditions: held, written } : {}), justification: { kind: "given" } });
+    this.steps.push({
+      kind: "given",
+      objects: ids,
+      ...(held.length ? { conditions: held, written } : {}),
+      ...(assumed.length ? { hypotheses: assumed } : {}),
+      justification: { kind: "given" },
+    });
     return this;
   }
 
@@ -685,6 +700,12 @@ class ProofBuilder {
       renaming[o.id] = seg?.id ?? n(o.id);
     }
     this.steps.push({ kind: "apply", proof, renaming, names: {}, objects: created, justification: { kind: "by", ref: proof.id } });
+    // What it requires must hold here, on the figure as placed (I.9: AD shorter than AC, for I.3).
+    const scene = evaluate({ objects: this.objects });
+    for (const r of cap.requires) {
+      const [g, l] = [renaming[r.greater] ?? r.greater, renaming[r.less] ?? r.less];
+      if (!holds({ kind: "greater", greater: g, less: l }, scene)) throw new Error(`by(${proof.id}): it needs ${g} greater than ${l}, which the figure as placed does not have`);
+    }
     return this;
   }
 
