@@ -2,7 +2,7 @@ import "./style.css";
 import { PROOFS } from "../proofs";
 import { createFigure, frameFor, HOME, sameCamera, tones, VIEW, type Box, type Camera, type Tone, type View } from "./figure";
 import { dist, type Vec } from "./geometry";
-import { conclusionSegments, evaluate, isFree, placeAlong, type ProofModel, type Scene } from "./model";
+import { conclusionSegments, evaluate, isFree, placeAlong, placePolar, type ProofModel, type Scene } from "./model";
 import { dragHint, eyebrow, prose, type ProseStep, type Reused, type Run } from "./prose";
 import { REFERENCES, UNSTATED, type Reference } from "./references";
 import { WORDINGS, type WordingId } from "./wordings";
@@ -141,6 +141,7 @@ function claimedBy(model: ProofModel): Set<string> {
   } else if (c.kind === "placedEqual") ids.add(c.point);
   else if (c.kind === "bisectedAngle") [c.angle, ...c.halves].forEach((id) => ids.add(id));
   else if (c.kind === "bisectedLine") ids.add(c.at);
+  else if (c.kind === "congruent") [...c.triangles, ...c.angles.flat()].forEach((id) => ids.add(id));
   return ids;
 }
 
@@ -239,6 +240,13 @@ function stepList(steps: ProseStep[], conclusionRuns: Run[], close: string, list
         chip.setAttribute("aria-expanded", "false");
         slip.append(h("p", "slip-name", ref.name), h("p", "slip-text", ref.text));
         if (ref.gloss) slip.append(h("p", "slip-gloss", ref.gloss));
+        // A proposition cited for what it states (I.4 in I.10): once built, its proof is one click away.
+        const proved = PROOFS.find((p) => p.id === step.chip.ref);
+        if (proved) {
+          const open = h("a", "slip-open", `Open the proof of ${ref.name}`);
+          open.href = `#${proved.id}`;
+          slip.append(open);
+        }
         li.append(button, chip, slip);
         list.append(li);
         return li;
@@ -387,7 +395,9 @@ function mount(model: ProofModel, kept?: Kept): Mounted {
   /** Where a dragged point goes: anywhere for a given point; along its line for one taken on a line. */
   const dragged = (id: string, p: { x: number; y: number }) => {
     const o = model.objects.find((x) => x.id === id);
-    return o?.kind === "along" ? placeAlong(o, evaluate(model, state.free), p) : p;
+    if (o?.kind === "along") return placeAlong(o, evaluate(model, state.free), p);
+    if (o?.kind === "polar") return placePolar(o, evaluate(model, state.free), p);
+    return p;
   };
   const layers = new Map<number, Layer>();
   model.steps.forEach((s, at) => {

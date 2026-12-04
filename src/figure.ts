@@ -10,7 +10,9 @@ export type Tone = "alpha" | "beta" | "ink" | "fill";
 
 const CIRCLE_TONES: Tone[] = ["alpha", "beta"];
 /** Angles shown equal share a colour, as in Byrne; an angle equal to no other is blue. */
-const ANGLE_TONES: Tone[] = ["beta", "alpha"];
+const ANGLE_TONES: Tone[] = ["beta", "alpha", "fill"];
+/** Lines shown equal that no circle colours (I.4's sides): a colour a pair. */
+const LINE_TONES: Tone[] = ["beta", "alpha", "fill"];
 const NS = "http://www.w3.org/2000/svg";
 
 function svg<K extends keyof SVGElementTagNameMap>(
@@ -47,18 +49,33 @@ export function tones(model: ProofModel): Map<string, Tone> {
       if (of.length === 0) radiusOfNone.add(o.id);
     }
     if (o.kind === "extension") result.set(o.id, "ink");
-    if (o.kind === "triangle") result.set(o.id, "fill");
+    // A triangle built is yellow, as Byrne fills it; triangles given to a theorem are left open.
+    if (o.kind === "triangle") result.set(o.id, o.introducedAt === 0 ? "ink" : "fill");
   }
   // What calls build inside (I.1's circles in I.2) is drawn in ink; opened, in its own colours.
   for (const h of callInternals(model)) result.set(h.id, h.kind === "triangle" ? "fill" : "ink");
-  for (const group of equalityGroups(model)) {
-    const colour = group.map((id) => result.get(id)).find((t) => t && t !== "ink");
-    if (colour) for (const id of group) if (radiusOfNone.has(id)) result.set(id, colour);
+  // Lines shown equal share a colour: a circle's, through a radius, or else one of their own, given
+  // in the order the proof states them (I.4: AB = DE red, AC = DF blue, then BC = EF yellow).
+  const groups = equalityGroups(model);
+  const said = model.steps.flatMap((s) => (s.kind === "given" ? (s.conditions ?? []) : s.kind === "claim" ? [s.claim] : []));
+  const first = (g: string[]) => {
+    const i = said.findIndex((e) => g.includes(e.left) || g.includes(e.right));
+    return i < 0 ? Infinity : i;
+  };
+  let own = 0;
+  for (const group of [...groups].sort((a, b) => first(a) - first(b))) {
+    const lines = group.filter((id) => radiusOfNone.has(id));
+    const colour = group.map((id) => result.get(id)).find((t) => t && t !== "ink") ?? (lines.length > 1 ? LINE_TONES[own++ % LINE_TONES.length] : undefined);
+    if (colour) for (const id of lines) result.set(id, colour);
   }
   // Angles: those claimed equal, or compared equal in two triangles (I.4), take one colour a pair.
   const angles = new Set(model.objects.filter((o) => o.kind === "angle").map((o) => o.id));
   const pairs = model.steps.flatMap((s) =>
-    s.kind !== "claim" ? [] : [s.claim, ...(s.grounds?.kind === "triangles" && s.grounds.angle ? [s.grounds.angle] : [])],
+    s.kind === "given"
+      ? (s.conditions ?? [])
+      : s.kind !== "claim"
+        ? []
+        : [s.claim, ...(s.grounds?.kind === "triangles" && s.grounds.angle ? [s.grounds.angle] : [])],
   );
   let next = 0;
   for (const p of pairs) {
@@ -197,6 +214,7 @@ export function createFigure(
   const lines = layer("lines");
   const overlays = layer("overlays");
   const segs = layer("segments");
+  const ghosts = layer("ghosts");
   const points = layer("points");
   const labels = layer("labels");
   // Hit areas, back to front: a triangle's inside, circles, lines (longest first, so the shortest
@@ -271,6 +289,18 @@ export function createFigure(
     const hit = hitArea("line", o.id, hitLines);
     parts.set(o.id, { object: o.id, introducedAt: o.introducedAt, inside: inside.has(o.id), shape, overlay: o.overlay, hit });
   }
+  // A triangle moved onto another (I.4): a copy of it, in its colours, that glides into place.
+  for (const o of byKind("superposition")) {
+    if (o.kind !== "superposition") continue;
+    const shape = svg("g", { class: "fig-ghost" }, ghosts);
+    svg("polygon", { class: "fig-ghost-fill" }, shape);
+    const [a, b, c] = o.moving;
+    for (const [x, y] of [[a, b], [b, c], [c, a]]) {
+      const side = all.find((s) => s.kind === "segment" && s.ends.includes(x) && s.ends.includes(y));
+      svg("line", { class: `fig-ghost-side stroke-${side ? tone.get(side.id) : "ink"}` }, shape);
+    }
+    parts.set(o.id, { object: o.id, introducedAt: o.introducedAt, shape });
+  }
   // Equal-length tick marks: one per segment, from the first claim that mentions it.
   model.steps.forEach((step, i) => {
     if (step.kind !== "claim") return;
@@ -289,9 +319,9 @@ export function createFigure(
       handle.addEventListener("pointerenter", (e) => !dragging && e.pointerType === "mouse" && onHover(o.id));
       handle.addEventListener("pointerleave", () => !dragging && onHover(null));
       parts.set(o.id, { object: o.id, introducedAt: o.introducedAt, shape, halo, handle, label: label(o.id, "ink") });
-    } else if (o.kind === "meet" || o.kind === "result") {
+    } else if (o.kind === "meet" || o.kind === "result" || o.kind === "polar") {
       const shape = svg("circle", { class: "fig-point is-derived", r: 6 }, points);
-      const line = o.kind === "result" ? undefined : o.on.find((id) => all.some((x) => x.id === id && (x.kind === "extension" || x.kind === "segment")));
+      const line = o.kind !== "meet" ? undefined : o.on.find((id) => all.some((x) => x.id === id && (x.kind === "extension" || x.kind === "segment")));
       const hit = hitArea("circle", o.id, hitPoints);
       hit.setAttribute("r", "14");
       const at = { object: o.id, introducedAt: o.introducedAt, inside: inside.has(o.id) };
@@ -361,6 +391,7 @@ export function createFigure(
       else if (sh.kind === "ray") out.set(id, { ...sh, a: T(sh.a), b: T(sh.b), end: T(sh.end) });
       else if (sh.kind === "circle") out.set(id, { ...sh, c: T(sh.c), r: sh.r * camera.s });
       else if (sh.kind === "angle") out.set(id, { ...sh, v: T(sh.v), a: T(sh.a), b: T(sh.b) });
+      else if (sh.kind === "motion") out.set(id, { ...sh, from: sh.from.map(T) as typeof sh.from, to: sh.to.map(T) as typeof sh.to });
       else out.set(id, { ...sh, pts: sh.pts.map(T) as typeof sh.pts });
     }
     return out;
@@ -386,6 +417,7 @@ export function createFigure(
       else if (sh.kind === "ray") (add2(sh.a), add2(sh.end));
       else if (sh.kind === "circle") add2(sh.c, sh.r);
       else if (sh.kind === "angle") add2(sh.v);
+      else if (sh.kind === "motion") sh.to.forEach((p) => add2(p));
       else sh.pts.forEach((p) => add2(p));
     }
     box = xs.length ? { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) } : null;
@@ -549,6 +581,35 @@ export function createFigure(
         case "angle":
           for (const node of [part.shape, part.hit]) if (node) place(node, { d: wedge(s, wedgeRadius(part.object, s, scene, view)) });
           break;
+        case "motion": {
+          // Drawn where the triangle is, and carried onto the other by one rigid motion: A to D, AB along DE.
+          const [poly, ...sides] = [...part.shape.children] as SVGElement[];
+          const pts = s.from;
+          place(poly, { points: pts.map((p) => `${p.x},${p.y}`).join(" ") });
+          sides.forEach((line, i) => {
+            const [p, q] = [pts[i], pts[(i + 1) % 3]];
+            place(line, { x1: p.x, y1: p.y, x2: q.x, y2: q.y });
+          });
+          const turn = Math.atan2(s.to[1].y - s.to[0].y, s.to[1].x - s.to[0].x) - Math.atan2(pts[1].y - pts[0].y, pts[1].x - pts[0].x);
+          const [cos, sin] = [Math.cos(turn), Math.sin(turn)];
+          const e = s.to[0].x - (cos * pts[0].x - sin * pts[0].y);
+          const f = s.to[0].y - (sin * pts[0].x + cos * pts[0].y);
+          const g = part.shape as SVGGElement;
+          const target = `matrix(${cos}, ${sin}, ${-sin}, ${cos}, ${e}, ${f})`;
+          if (!visible) {
+            g.style.transform = "";
+            g.dataset.shown = "";
+          } else if (!g.dataset.shown) {
+            // Just shown: start on the triangle itself, then glide.
+            g.style.transition = "none";
+            g.style.transform = "matrix(1, 0, 0, 1, 0, 0)";
+            void g.getBoundingClientRect();
+            g.style.transition = "";
+            g.style.transform = target;
+            g.dataset.shown = "1";
+          } else g.style.transform = target;
+          break;
+        }
       }
     }
   }

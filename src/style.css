@@ -156,6 +156,7 @@ body {
 .stroke-alpha { stroke: var(--alpha); }
 .stroke-beta { stroke: var(--beta); }
 .stroke-ink { stroke: var(--ink); }
+.stroke-fill { stroke: var(--fill); }
 .fill-alpha { fill: var(--alpha); }
 .fill-beta { fill: var(--beta); }
 .fill-ink { fill: var(--ink); }
@@ -165,6 +166,18 @@ body {
 .bg-ink { background: var(--ink); }
 
 .fig-fill { opacity: 0.55; }
+/* A triangle given to a theorem: barely tinted, its sides carry the colour. */
+.fig-fill.fill-ink { opacity: 0.05; }
+/* I.4's moved triangle: a copy that glides from where it is onto the other. */
+.fig-ghost {
+  transform-box: view-box;
+  transform-origin: 0 0;
+  transition: transform 1.6s cubic-bezier(0.45, 0, 0.2, 1), opacity 0.3s;
+}
+.is-dragging .fig-ghost { transition: opacity 0.3s; }
+.fig-ghost-fill { fill: var(--fill); opacity: 0.3; }
+.fig-ghost-side { stroke-width: 3; stroke-linecap: round; stroke-dasharray: 7 6; opacity: 0.9; }
+.fig-ghost.is-dim { opacity: 0.35; }
 /* Byrne's angles: flat wedges of colour at the vertex. */
 .fig-angle { opacity: 0.9; }
 /* Byrne's lines are flat and weighty. */
@@ -829,3 +842,12 @@ a.tile:focus-visible { outline: 2px solid var(--alpha); outline-offset: 2px; }
   .contents[open] { animation: none; }
   .thumb .t-line, .thumb .t-fill { transition: none; }
 }
+
+.slip-open {
+  display: inline-block;
+  margin-top: 6px;
+  color: var(--alpha);
+  font-size: 14px;
+  text-underline-offset: 3px;
+}
+.slip-open:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }

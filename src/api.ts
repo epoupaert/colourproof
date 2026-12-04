@@ -4,12 +4,15 @@ import { dist, vec } from "./geometry";
 import type { AssumptionName, RefName } from "./references";
 import { register } from "./registry";
 import {
+  ANGLE,
   displayNames,
   OUTSIDE,
   sameAngle,
   type Angle,
   type BisectedAngle,
   type BisectedLine,
+  type CoincidenceGrounds,
+  type Congruent,
   type CutOff,
   type Scene,
   choiceNeedsLine,
@@ -135,6 +138,7 @@ export class TriangleSpec {
     readonly vertices: [string, string, string],
     readonly isEquilateral = false,
     readonly away?: string,
+    readonly congruent?: TriangleSpec,
   ) {}
   equilateral(): TriangleSpec {
     return new TriangleSpec(this.vertices, true, this.away);
@@ -142,6 +146,10 @@ export class TriangleSpec {
   /** Constructed on the side of its line away from this point (DEF away from A, in I.9). */
   awayFrom(point: string): TriangleSpec {
     return new TriangleSpec(this.vertices, this.isEquilateral, point);
+  }
+  /** As a conclusion: equal to this triangle in every part, vertex to vertex in order (I.4). */
+  congruentTo(other: TriangleSpec): TriangleSpec {
+    return new TriangleSpec(this.vertices, this.isEquilateral, this.away, other);
   }
 }
 
@@ -193,8 +201,8 @@ export const Post = { 1: "Post. 1", 2: "Post. 2", 3: "Post. 3" } as const satisf
 /** Euclid's definitions. */
 export const Def = { 15: "Def. 15" } as const satisfies Record<number, RefName>;
 /** Euclid's common notions. */
-export const CN = { 1: "C.N. 1", 3: "C.N. 3" } as const satisfies Record<number, RefName>;
-/** Propositions cited before they are built here: what they state is shown, not yet their proof. */
+export const CN = { 1: "C.N. 1", 3: "C.N. 3", 4: "C.N. 4" } as const satisfies Record<number, RefName>;
+/** Propositions cited for what they state (a theorem used in a claim, like I.4 in I.10). */
 export const Prop = { 4: "I.4", 8: "I.8" } as const satisfies Record<number, RefName>;
 
 /** A reference given as a proposition (`by(I1)`): what it constructs is brought in as one step. */
@@ -219,6 +227,8 @@ class ProofBuilder {
   private objects: GeoObject[] = [];
   private steps: Step[] = [];
   private positions: Record<string, [number, number]> | null = null;
+  /** After a figure is moved onto another (I.4): which points and lines now coincide. */
+  private coincident = { points: new Map<string, string>(), lines: [] as [string, string][] };
 
   constructor(
     private readonly id: string,
@@ -235,32 +245,175 @@ class ProofBuilder {
     return this;
   }
 
-  /** What the proposition is given: points and segments. Their points are the free (draggable) ones. */
-  given(specs: SegmentSpec | PointSpec | AngleSpec | (SegmentSpec | PointSpec | AngleSpec)[]): this {
+  /**
+   * What the proposition is given: points, segments, an angle, triangles. Their points are the free
+   * (draggable) ones, unless conditions hold them (I.4: `eq("AB", "DE")`, `eq("BAC", "EDF")`): then
+   * a point is placed from them, at a given distance and, when an angle says so, in a given
+   * direction; see `holdBy`.
+   */
+  given(
+    specs: SegmentSpec | PointSpec | AngleSpec | TriangleSpec | (SegmentSpec | PointSpec | AngleSpec | TriangleSpec)[],
+    ...conditions: Equality[]
+  ): this {
     const at = this.steps.length;
     const positions = this.positions;
     if (!positions) throw new Error("given: place the points first, with .layout({ A: [x, y], … })");
-    const freePoint = (p: string) => {
-      if (this.find(p)) return;
+    const list = Array.isArray(specs) ? specs : [specs];
+    const pointsOf = (s: SegmentSpec | PointSpec | AngleSpec | TriangleSpec) =>
+      s.kind === "point" ? [s.name] : s.kind === "angle" ? s.points : s.kind === "triangle" ? s.vertices : s.ends;
+    const names = [...new Set(list.flatMap(pointsOf))];
+    for (const p of names) {
+      if (this.find(p)) continue;
+      const held = this.holdBy(p, conditions, at);
+      if (held) continue;
       const pos = positions[p];
       if (!pos) throw new Error(`layout: no position for point ${p}`);
       this.add({ kind: "point", id: p, introducedAt: at, initial: vec(pos[0], pos[1]) });
-    };
-    const ids = (Array.isArray(specs) ? specs : [specs]).map((s) => {
-      if (s.kind === "point") {
-        freePoint(s.name);
-        return s.name;
-      }
+    }
+    const ids = list.map((s) => {
+      if (s.kind === "point") return s.name;
       if (s.kind === "angle") {
         // "Let the angle BAC be the given rectilineal angle": its vertex, its arms, and the angle.
-        s.points.forEach(freePoint);
         for (const arm of s.arms) if (!this.findSegment(s.vertex + arm)) this.addSegment(new SegmentSpec([s.vertex, arm]), at);
         return this.addAngle(s.name, at);
       }
-      s.ends.forEach(freePoint);
+      if (s.kind === "triangle") {
+        const [a, b, c] = s.vertices;
+        for (const [x, y] of [[a, b], [b, c], [c, a]]) if (!this.findSegment(x + y)) this.addSegment(new SegmentSpec([x, y]), at);
+        this.add({ kind: "triangle", id: s.vertices.join(""), introducedAt: at, vertices: s.vertices });
+        return s.vertices.join("");
+      }
       return this.addSegment(s, at);
     });
-    this.steps.push({ kind: "given", objects: ids, justification: { kind: "given" } });
+    // The conditions, by the objects they speak of; each must hold on the figure as placed.
+    const held = conditions.map((c): Equality => {
+      const [left, right] = [c.left, c.right].map((n) => (n.length === 3 ? (this.findAngle(n) ?? this.addAngle(n, at)) : this.segmentByName(n).id));
+      return { kind: "eq", left, right };
+    });
+    const scene = evaluate({ objects: this.objects });
+    for (const [c, h] of conditions.map((c, i) => [c, held[i]] as const)) {
+      if (!this.measuresEqual(h, scene)) throw new Error(`given: ${c.left} = ${c.right} does not hold: no condition places a point to make it so`);
+    }
+    const written = conditions.map((c) => [c.left, c.right] as [string, string]);
+    this.steps.push({ kind: "given", objects: ids, ...(held.length ? { conditions: held, written } : {}), justification: { kind: "given" } });
+    return this;
+  }
+
+  /**
+   * Place a given point from the conditions, if they hold it: at the distance of a known line from
+   * a known point (E: DE = AB), and turned from a known line by a known angle (F: EDF = BAC), or
+   * else in the direction the layout gives it, which the reader can turn.
+   */
+  private holdBy(p: string, conditions: Equality[], at: number): boolean {
+    const known = (n: string) => [...n].every((x) => x !== p && this.find(x));
+    const sides = conditions.flatMap((c) => [[c.left, c.right], [c.right, c.left]] as [string, string][]);
+    const length = sides.find(([mine, other]) => mine.length === 2 && mine.includes(p) && known(mine.replace(p, "")) && other.length === 2 && known(other));
+    if (!length) return false;
+    const center = length[0].replace(p, "");
+    const turned = sides.find(([mine, other]) => mine.length === 3 && mine[1] === center && mine.includes(p) && known(mine.replace(p, "")) && other.length === 3 && known(other));
+    let direction: Extract<GeoObject, { kind: "polar" }>["direction"];
+    if (turned) {
+      const [mine, other] = turned;
+      // Arm to arm, in the order written: the turn from the known arm to p is the other angle's, the same way.
+      const from = mine[0] === p ? mine[2] : mine[0];
+      const angle = (mine[2] === p ? [...other] : [...other].reverse()) as [string, string, string];
+      direction = { kind: "turned", from, angle };
+    } else {
+      const pos = this.positions?.[p];
+      if (!pos) throw new Error(`layout: no position for point ${p}, which turns about ${center}`);
+      const c = evaluate({ objects: this.objects }).get(center);
+      if (c?.kind !== "point") throw new Error(`given: ${center} is not placed`);
+      direction = { kind: "free", t: Math.atan2(pos[1] - c.p.y, pos[0] - c.p.x) };
+    }
+    this.add({ kind: "polar", id: p, introducedAt: at, center, length: [...length[1]] as [string, string], direction });
+    return true;
+  }
+
+  /** Whether two lines have one length, or two angles one size, on a figure. */
+  private measuresEqual(e: Equality, scene: Scene): boolean {
+    const size = (id: string) => {
+      const sh = scene.get(id);
+      if (sh?.kind === "segment") return dist(sh.a, sh.b);
+      if (sh?.kind === "angle") {
+        const a = Math.atan2(sh.a.y - sh.v.y, sh.a.x - sh.v.x) - Math.atan2(sh.b.y - sh.v.y, sh.b.x - sh.v.x);
+        return Math.abs(Math.atan2(Math.sin(a), Math.cos(a)));
+      }
+      return NaN;
+    };
+    return Math.abs(size(e.left) - size(e.right)) < 1e-6 * Math.max(1, size(e.left));
+  }
+
+  /**
+   * "Let the triangle ABC be applied to the triangle DEF, A placed on D and AB on DE": one figure
+   * moved onto another, vertex to vertex in the order written. What then coincides is said step
+   * by step, with `coincide`.
+   */
+  superpose(moving: TriangleSpec, onto: TriangleSpec, justification: Justification): this {
+    const at = this.steps.length;
+    const [m, o] = [moving.vertices, onto.vertices];
+    for (const p of [...m, ...o]) this.expectPoint(p);
+    const id = `${m.join("")}→${o.join("")}`;
+    this.add({ kind: "superposition", id, introducedAt: at, moving: m, onto: o });
+    this.coincident.points.set(m[0], o[0]);
+    this.coincident.lines.push([this.segmentByName(m[0] + m[1]).id, this.segmentByName(o[0] + o[1]).id]);
+    this.steps.push({ kind: "superpose", superposition: id, objects: [id], justification });
+    return this;
+  }
+
+  /**
+   * Say that two points, or two lines, coincide, once a figure is moved onto another. Why is found
+   * and checked: a point at the end of lines that coincide and are equal (B on E: AB on DE, and AB
+   * = DE); a line from a point that coincides, at equal angles to lines that coincide (AC on DF);
+   * a line whose ends both coincide (BC on EF), which Euclid rests on two straight lines not
+   * enclosing a space: say so with `assumed`.
+   */
+  coincide([a, b]: [string, string], justification?: Justification): this {
+    const at = this.steps.length;
+    const facts = this.established();
+    const scene = evaluate({ objects: this.objects });
+    const same = this.sameness(facts, scene);
+    const on = (x: string) => this.coincident.points.get(x);
+    const said = `coincide ${a} with ${b}`;
+    let grounds: CoincidenceGrounds;
+    let objects: string[];
+
+    if (a.length === 1 && b.length === 1) {
+      // A point at the far end of two lines that coincide, if they are equal.
+      const line = this.coincident.lines.find(([l, r]) => {
+        const [x, y] = [this.segmentByName(l), this.segmentByName(r)];
+        return x.ends.includes(a) && y.ends.includes(b) && on(x.ends.find((e) => e !== a)!) === y.ends.find((e) => e !== b);
+      });
+      if (!line) throw new Error(`${said}: no lines that coincide end at ${a} and ${b}`);
+      if (!same.equal(line[0], line[1], scene)) throw new Error(`${said}: ${line[0]} and ${line[1]} are not shown equal`);
+      // Written from the point that already coincides: AB = DE, AC = DF.
+      const [x, y] = [this.segmentByName(line[0]), this.segmentByName(line[1])];
+      const written: [string, string] = [x.ends.find((e) => e !== a)! + a, y.ends.find((e) => e !== b)! + b];
+      grounds = { kind: "equal", fact: { kind: "eq", left: line[0], right: line[1] }, written };
+      this.coincident.points.set(a, b);
+      objects = [a, b, ...line];
+    } else {
+      const [x, y] = [this.segmentByName(a), this.segmentByName(b)];
+      if (x.ends.every((e) => on(e) && y.ends.includes(on(e)!))) {
+        if (justification?.kind !== "unstated") throw new Error(`${said}: both ends coincide; Euclid rests this on two straight lines not enclosing a space: say so, assumed(...)`);
+        grounds = { kind: "ends" };
+      } else {
+        // A line from a point that coincides, at equal angles to lines that coincide.
+        const start = x.ends.find((e) => on(e) && y.ends.includes(on(e)!));
+        if (!start) throw new Error(`${said}: neither end of ${a} coincides with an end of ${b}`);
+        const [p, q] = [x.ends.find((e) => e !== start)!, y.ends.find((e) => e !== on(start))!];
+        const along = this.coincident.lines.find(([l, r]) => this.segmentByName(l).ends.includes(start) && this.segmentByName(r).ends.includes(on(start)!));
+        if (!along) throw new Error(`${said}: no line from ${start} coincides yet`);
+        const [r1, r2] = [this.segmentByName(along[0]).ends.find((e) => e !== start)!, this.segmentByName(along[1]).ends.find((e) => e !== on(start))!];
+        const [u, v] = [`${r1}${start}${p}`, `${r2}${on(start)}${q}`];
+        if (!same.equalAngles(u, v)) throw new Error(`${said}: the angles ${u} and ${v} are not shown equal`);
+        const ids = [u, v].map((n) => this.findAngle(n) ?? this.addAngle(n, at));
+        grounds = { kind: "equal", fact: { kind: "eq", left: ids[0], right: ids[1] } };
+      }
+      this.coincident.lines.push([x.id, y.id]);
+      objects = [x.id, y.id];
+    }
+    const j: Justification = justification ?? { kind: "given" };
+    this.steps.push({ kind: "coincide", what: [a, b], grounds, objects, justification: j });
     return this;
   }
 
@@ -360,6 +513,7 @@ class ProofBuilder {
       cutOff: "a straight line cut off equal to another",
       bisectedAngle: "the bisector of an angle",
       bisectedLine: "the midpoint of a straight line",
+      congruent: "nothing: it proves triangles equal",
     }[c.kind];
     const fail = (why: string): never => {
       throw new Error(`by(${proof.id}): ${proof.id} constructs ${what}; ${why}`);
@@ -556,6 +710,7 @@ class ProofBuilder {
     const facts: Equality[] = [];
     for (const s of this.steps) {
       if (s.kind === "claim") facts.push(s.claim);
+      if (s.kind === "given" && s.conditions) facts.push(...s.conditions);
       // What a called proposition establishes, as it declares it, in this proof's names.
       if (s.kind === "apply") {
         const n = (x: string) => s.renaming[x] ?? x;
@@ -623,6 +778,19 @@ class ProofBuilder {
         }
       }
       throw new Error(`${claimed}: no equals taken from equals leave ${written[0]} and ${written[1]}`);
+    }
+
+    if (j.ref === "C.N. 4") {
+      // Things which coincide: two lines whose ends do, or two angles whose vertex and arms do.
+      const pointsOf = (id: string) => {
+        const o = this.find(id);
+        return o?.kind === "segment" ? [...o.ends] : o?.kind === "angle" ? [o.arms[0], o.vertex, o.arms[1]] : [];
+      };
+      const [l, r] = [pointsOf(eq.left), pointsOf(eq.right)];
+      const image = l.map((p) => this.coincident.points.get(p));
+      const onto = (order: string[]) => order.length > 0 && image.every((q, i) => q === order[i]);
+      if (!onto(r) && !onto([...r].reverse())) throw new Error(`${claimed}: ${written[0]} and ${written[1]} are not shown to coincide`);
+      return { kind: "coincide", points: l.map((p, i) => [p, image[i]!] as [string, string]) };
     }
 
     if (j.ref === "I.8" || j.ref === "I.4") return this.triangles(eq, j.ref, written, facts);
@@ -743,6 +911,29 @@ class ProofBuilder {
       // In the order of the arms written: the half at B first.
       const halves: [string, string] = sameAngle(scene.get(fact.left), this.angleShape(h1, scene)) ? [fact.left, fact.right] : [fact.right, fact.left];
       conclusion = { kind: "bisectedAngle", angle: whole, by: by.id, halves } satisfies BisectedAngle;
+    } else if (what instanceof TriangleSpec && what.congruent) {
+      // "The base BC is equal to the base EF, … and the remaining angles to the remaining angles":
+      // each part not given, shown equal.
+      const [m, o] = [what.vertices, what.congruent.vertices];
+      const given = new Set((this.steps[0].kind === "given" ? (this.steps[0].conditions ?? []) : []).flatMap((c) => [c.left, c.right]));
+      const shown = (x: string, y: string) => facts.some((f) => (same.equal(f.left, x, scene) && same.equal(f.right, y, scene)) || (same.equal(f.left, y, scene) && same.equal(f.right, x, scene)));
+      const sides = ([[0, 1], [1, 2], [2, 0]] as const).map(([i, j]) => [this.segmentByName(m[i] + m[j]).id, this.segmentByName(o[i] + o[j]).id] as [string, string]);
+      const angles = ([[2, 0, 1], [0, 1, 2], [1, 2, 0]] as const).map(([i, v, j]) =>
+        [this.findAngle(m[i] + m[v] + m[j]), this.findAngle(o[i] + o[v] + o[j])] as [string | undefined, string | undefined],
+      );
+      const notGiven = <T extends [string | undefined, string | undefined]>(pairs: T[]) => pairs.filter(([x, y]) => !(x && given.has(x) && y && given.has(y)));
+      const base = notGiven(sides);
+      const rest = notGiven(angles);
+      if (base.length !== 1) throw new Error(`concludes: the triangles must be given two sides each, and the angle between`);
+      for (const [x, y] of [...base, ...rest]) {
+        if (!x || !y || !shown(x, y)) throw new Error(`concludes: ${x ?? "an angle"} and ${y ?? "its match"} are not shown equal`);
+      }
+      conclusion = {
+        kind: "congruent",
+        triangles: [m.join(""), o.join("")],
+        base: base[0],
+        angles: rest as [string, string][],
+      } satisfies Congruent;
     } else if (what instanceof TriangleSpec) {
       if (!what.isEquilateral) throw new Error(`concludes: say what the triangle ${what.vertices.join("")} is, e.g. .equilateral()`);
       const [a, b, c] = what.vertices;
@@ -849,8 +1040,10 @@ class ProofBuilder {
   private addAngle(name: string, at: number): string {
     const [a, v, b] = [...name];
     for (const p of [a, v, b]) this.expectPoint(p);
-    this.add({ kind: "angle", id: name, introducedAt: at, vertex: v, arms: [a, b] } satisfies Angle);
-    return name;
+    // "∠ABC": the angle ABC, apart from the triangle ABC.
+    const id = ANGLE + name;
+    this.add({ kind: "angle", id, introducedAt: at, vertex: v, arms: [a, b] } satisfies Angle);
+    return id;
   }
 
   private angleShape(name: string, scene: Scene) {

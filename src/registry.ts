@@ -11,6 +11,7 @@ export interface Capabilities {
     | { kind: "point"; id: string }
     | { kind: "segment"; id: string; ends: [string, string] }
     | { kind: "angle"; id: string; vertex: string; arms: [string, string] }
+    | { kind: "triangle"; id: string; vertices: [string, string, string] }
   )[];
   /** Its given points, the ones a caller binds. */
   inputs: string[];
@@ -66,6 +67,7 @@ function capabilitiesOf(proof: ProofModel): Capabilities {
     if (o.kind === "segment") return { kind: "segment", id, ends: o.ends };
     if (o.kind === "point") return { kind: "point", id };
     if (o.kind === "angle") return { kind: "angle", id, vertex: o.vertex, arms: o.arms };
+    if (o.kind === "triangle") return { kind: "triangle", id, vertices: o.vertices };
     throw new Error(`${proof.id}: cannot take a ${o.kind}`);
   });
   const inputs = proof.objects.filter((o) => o.kind === "point").map((o) => o.id);
@@ -88,6 +90,10 @@ function capabilitiesOf(proof: ProofModel): Capabilities {
     const by = byId.get(c.by) as Extract<GeoObject, { kind: "segment" }>;
     gives = { kind: c.kind, points: by.ends.filter((x) => !inputs.includes(x)), objects: [] };
     facts = [{ kind: "eq", left: c.halves[0], right: c.halves[1] }];
+  } else if (c.kind === "congruent") {
+    // A theorem: it builds nothing, and establishes the base and the remaining angles.
+    gives = { kind: c.kind, points: [], objects: [] };
+    facts = [c.base, ...c.angles].map(([left, right]) => ({ kind: "eq", left, right }));
   } else if (c.kind === "bisectedLine") {
     gives = { kind: c.kind, points: [c.at], objects: [] };
     facts = [{ kind: "eq", left: c.halves[0], right: c.halves[1] }];

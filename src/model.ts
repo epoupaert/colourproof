@@ -38,7 +38,30 @@ export interface AlongPoint extends Base {
   line: string;
   t: number;
 }
-/** An angle, named by a point on each arm and its vertex in the middle ("BAC": vertex A). */
+/**
+ * A given point held by conditions on another (I.4's E and F): at a given distance from a centre
+ * (DE = AB), in a direction that is free (the reader turns it) or turned from a line by a given
+ * angle (EDF = BAC, the same way round).
+ */
+export interface PolarPoint extends Base {
+  kind: "polar";
+  center: string;
+  /** Its distance from the centre is the length of this line. */
+  length: [string, string];
+  direction: { kind: "free"; t: number } | { kind: "turned"; from: string; angle: [string, string, string] };
+}
+/** A triangle moved onto another (I.4): its vertices, and where they go, in order. */
+export interface Superposition extends Base {
+  kind: "superposition";
+  moving: [string, string, string];
+  onto: [string, string, string];
+}
+/** Angles are known by their names with this sign in front ("∠BAC"), apart from triangles ("BAC"). */
+export const ANGLE = "∠";
+/** An angle's name without the sign: "BAC". */
+export const angleName = (id: string): string => (id.startsWith(ANGLE) ? id.slice(ANGLE.length) : id);
+
+/** An angle, named by a point on each arm and its vertex in the middle ("∠BAC": vertex A). */
 export interface Angle extends Base {
   kind: "angle";
   vertex: string;
@@ -92,6 +115,7 @@ export interface Triangle extends Base {
 export type GeoObject =
   | FreePoint
   | AlongPoint
+  | PolarPoint
   | MeetPoint
   | Segment
   | Extension
@@ -99,15 +123,17 @@ export type GeoObject =
   | Circle
   | Triangle
   | Angle
+  | Superposition
   | Call
   | CallPoint;
 
 /** Objects that are points in the figure. */
 export const isPoint = (o: GeoObject): boolean =>
-  o.kind === "point" || o.kind === "along" || o.kind === "meet" || o.kind === "end" || o.kind === "result";
+  o.kind === "point" || o.kind === "along" || o.kind === "polar" || o.kind === "meet" || o.kind === "end" || o.kind === "result";
 
-/** Points the reader can move: the given ones, and those taken anywhere on a line. */
-export const isFree = (o: GeoObject): boolean => o.kind === "point" || o.kind === "along";
+/** Points the reader can move: the given ones, those taken anywhere on a line, and those turned freely. */
+export const isFree = (o: GeoObject): boolean =>
+  o.kind === "point" || o.kind === "along" || (o.kind === "polar" && o.direction.kind === "free");
 
 /** An object a called proposition builds inside (I.2's circle γ inside I.3), as the figure draws it. */
 export type Internal = GeoObject & {
@@ -132,6 +158,7 @@ export function callInternals(model: Pick<ProofModel, "objects" | "steps">): Int
       switch (o.kind) {
         case "point":
         case "along":
+        case "polar":
         case "result":
           return [{ ...base, kind: "result", call: "", of: o.id }];
         case "meet":
@@ -148,6 +175,8 @@ export function callInternals(model: Pick<ProofModel, "objects" | "steps">): Int
           return [{ ...base, kind: "triangle", vertices: o.vertices.map(n) as [string, string, string] }];
         case "angle":
           return [{ ...base, kind: "angle", vertex: n(o.vertex), arms: [n(o.arms[0]), n(o.arms[1])] }];
+        case "superposition":
+          return [];
       }
     });
   });
@@ -317,6 +346,8 @@ export interface Equality {
 export type Grounds =
   | { kind: "radii"; circle: string; center: string }
   | { kind: "equalities"; facts: Equality[] }
+  /** Things that coincide (C.N. 4): the pairs of points that do. */
+  | { kind: "coincide"; points: [string, string][] }
   /**
    * Two triangles with a vertex each (I.4, I.8): the two sides about it, and either the angle
    * between them (I.4) or the base (I.8). A side equal to itself is common to both triangles.
@@ -363,10 +394,36 @@ export interface BisectedLine {
   halves: [string, string];
 }
 
-export type Conclusion = Equilateral | PlacedEqual | CutOff | BisectedAngle | BisectedLine;
+/**
+ * Two triangles shown equal in every part (I.4): "the base BC is equal to the base EF, the triangle
+ * ABC to the triangle DEF, and the remaining angles to the remaining angles".
+ */
+export interface Congruent {
+  kind: "congruent";
+  triangles: [string, string];
+  base: [string, string];
+  angles: [string, string][];
+}
+
+export type Conclusion = Equilateral | PlacedEqual | CutOff | BisectedAngle | BisectedLine | Congruent;
+
+/** What a coincidence rests on: an equality (AB = DE puts B on E), or both ends (BC on EF). */
+export type CoincidenceGrounds = { kind: "equal"; fact: Equality; written?: [string, string] } | { kind: "ends" };
 
 export type Step =
-  | { kind: "given"; objects: string[]; justification: Justification }
+  | {
+      kind: "given";
+      objects: string[];
+      /** What holds between the givens (I.4: AB = DE, AC = DF, BAC = EDF). */
+      conditions?: Equality[];
+      /** How the author wrote each condition's sides ("AC" for the segment CA). */
+      written?: [string, string][];
+      justification: Justification;
+    }
+  /** "Let the triangle ABC be applied to DEF, A on D and AB on DE." */
+  | { kind: "superpose"; superposition: string; objects: string[]; justification: Justification }
+  /** "B will coincide with E, because AB is equal to DE": two points, or two lines (by their ids). */
+  | { kind: "coincide"; what: [string, string]; grounds: CoincidenceGrounds; objects: string[]; justification: Justification }
   | { kind: "construct"; objects: string[]; justification: Justification }
   | { kind: "let"; objects: string[]; justification: Justification }
   | {
@@ -414,7 +471,9 @@ export function equalityGroups(model: ProofModel): string[][] {
     return root;
   };
   for (const s of model.steps) {
-    if (s.kind === "claim") parent.set(find(s.objects[0]), find(s.objects[1]));
+    if (s.kind === "claim") parent.set(find(s.claim.left), find(s.claim.right));
+    // What is given equal (I.4: AB = DE) is equal from the start.
+    if (s.kind === "given") for (const c of s.conditions ?? []) parent.set(find(c.left), find(c.right));
   }
   const groups = new Map<string, string[]>();
   for (const o of model.objects) {
@@ -434,6 +493,7 @@ export function conclusionSegments(model: ProofModel): string[] {
   if (c.kind === "cutOff") return [c.segment, c.from, c.equalTo];
   if (c.kind === "bisectedAngle") return [c.by];
   if (c.kind === "bisectedLine") return [c.segment, ...c.halves];
+  if (c.kind === "congruent") return c.base;
   const [a, b, v] = c.vertices;
   return [segmentBetween(a, b), segmentBetween(b, v), segmentBetween(v, a)].filter((x): x is string => !!x);
 }
@@ -447,6 +507,8 @@ export type Shape =
   | { kind: "triangle"; pts: [Vec, Vec, Vec] }
   /** An angle: its vertex, and a point on each arm. */
   | { kind: "angle"; v: Vec; a: Vec; b: Vec }
+  /** A triangle moved: where its vertices are, and where they go. */
+  | { kind: "motion"; from: [Vec, Vec, Vec]; to: [Vec, Vec, Vec] }
   /** A produced line: from a through b, drawn up to end. */
   | { kind: "ray"; a: Vec; b: Vec; end: Vec };
 
@@ -500,6 +562,30 @@ export function evaluate(
         const l = scene.get(o.line);
         const t = free[o.id]?.x ?? o.t;
         scene.set(o.id, l?.kind === "segment" ? { kind: "point", p: add(l.a, scale(sub(l.b, l.a), t)) } : null);
+        break;
+      }
+      case "polar": {
+        const c = pt(o.center);
+        const [l0, l1] = o.length.map(pt);
+        let dir: number | null = null;
+        if (o.direction.kind === "free") dir = free[o.id]?.x ?? o.direction.t;
+        else {
+          const from = pt(o.direction.from);
+          const [a, v, b] = o.direction.angle.map(pt);
+          if (c && from && a && v && b) {
+            // The given angle, the same way round, turned from the line centre → from.
+            const turn = Math.atan2(cross(v, a, b), (a.x - v.x) * (b.x - v.x) + (a.y - v.y) * (b.y - v.y));
+            dir = Math.atan2(from.y - c.y, from.x - c.x) + turn;
+          }
+        }
+        scene.set(o.id, c && l0 && l1 && dir !== null ? { kind: "point", p: add(c, scale({ x: Math.cos(dir), y: Math.sin(dir) }, dist(l0, l1))) } : null);
+        break;
+      }
+      case "superposition": {
+        const from = o.moving.map(pt);
+        const to = o.onto.map(pt);
+        const all = [...from, ...to];
+        scene.set(o.id, all.every((p) => p) ? { kind: "motion", from: from as [Vec, Vec, Vec], to: to as [Vec, Vec, Vec] } : null);
         break;
       }
       case "angle": {
@@ -582,3 +668,10 @@ export function sameAngle(x: Shape | null | undefined, y: Shape | null | undefin
   return (same(x1, y1) && same(x2, y2)) || (same(x1, y2) && same(x2, y1));
 }
 
+
+/** Where a point turned about its centre goes when dragged to p: its direction, as `evaluate` reads it (in x). */
+export function placePolar(o: PolarPoint, scene: Scene, p: Vec): Vec {
+  const c = scene.get(o.center);
+  if (c?.kind !== "point") return { x: o.direction.kind === "free" ? o.direction.t : 0, y: 0 };
+  return { x: Math.atan2(p.y - c.p.y, p.x - c.p.x), y: 0 };
+}

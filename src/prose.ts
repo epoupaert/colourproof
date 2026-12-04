@@ -2,7 +2,7 @@
 
 import { tones, type Tone } from "./figure";
 import { isFree, OUTSIDE, type Extension, type Justification, type ProofModel, type Step } from "./model";
-import { euclid, type Kit, type Wording } from "./wordings";
+import { euclid, isTheorem, type Kit, type Wording } from "./wordings";
 
 /** A piece of text: plain, or a mention of a figure object (shown in its colour). */
 /** `label` is how the object is written here when it differs from its id (BA for the segment AB). */
@@ -38,7 +38,7 @@ export interface Prose {
 
 /** The written proof, in a wording (Euclid's, by default). */
 export function prose(model: ProofModel, wording: Wording = euclid): Prose {
-  return { statement: wording.statement(model), ...write(model, wording), close: wording.close };
+  return { statement: wording.statement(model), ...write(model, wording), close: wording.close(model) };
 }
 
 function write(model: ProofModel, wording: Wording): { steps: ProseStep[]; conclusion: Run[] } {
@@ -94,6 +94,10 @@ function write(model: ProofModel, wording: Wording): { steps: ProseStep[]; concl
         return wording.claim(step, k);
       case "apply":
         return wording.reuse(step, k);
+      case "superpose":
+        return wording.superpose(step, k);
+      case "coincide":
+        return wording.coincide(step, k);
     }
   };
 
@@ -165,8 +169,7 @@ export const plain = (runs: Run[]): string =>
 /** "Book I · Proposition 1 · Problem" */
 export function eyebrow(model: ProofModel): string {
   const [book, number] = model.id.split(".");
-  // Every proposition so far ends in Q.E.F.: a problem (a construction), not a theorem.
-  return `Book ${book} · Proposition ${number} · Problem`;
+  return `Book ${book} · Proposition ${number} · ${isTheorem(model) ? "Theorem" : "Problem"}`;
 }
 
 /** "Drag A or B …", "Drag A, B or C …": the free points, which the reader can move. */

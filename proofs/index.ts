@@ -2,8 +2,9 @@ import type { ProofModel } from "../src/model";
 import I1 from "./I.1";
 import I2 from "./I.2";
 import I3 from "./I.3";
+import I4 from "./I.4";
 import I9 from "./I.9";
 import I10 from "./I.10";
 
 /** The propositions the app offers, in order. */
-export const PROOFS: ProofModel[] = [I1, I2, I3, I9, I10];
+export const PROOFS: ProofModel[] = [I1, I2, I3, I4, I9, I10];

@@ -45,9 +45,9 @@ describe("I.9", () => {
   });
 
   it("concludes with the halves it showed equal, and gives a point on the bisector", () => {
-    expect(I9.conclusion).toEqual({ kind: "bisectedAngle", angle: "BAC", by: "AF", halves: ["DAF", "EAF"] });
+    expect(I9.conclusion).toEqual({ kind: "bisectedAngle", angle: "∠BAC", by: "AF", halves: ["∠DAF", "∠EAF"] });
     const cap = register(I9).capabilities;
-    expect(cap.takes).toEqual([{ kind: "angle", id: "BAC", vertex: "A", arms: ["B", "C"] }]);
+    expect(cap.takes).toEqual([{ kind: "angle", id: "∠BAC", vertex: "A", arms: ["B", "C"] }]);
     expect(cap.inputs).toEqual(["B", "A", "C"]);
     expect(cap.gives).toEqual({ kind: "bisectedAngle", points: ["F"], objects: [] });
   });

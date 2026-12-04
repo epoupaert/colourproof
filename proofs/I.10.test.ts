@@ -42,7 +42,7 @@ describe("I.10", () => {
       kind: "triangles",
       triangles: ["ACD", "BCD"],
       sides: [{ kind: "eq", left: "CA", right: "CB" }, { kind: "eq", left: "CD", right: "CD" }],
-      angle: { kind: "eq", left: "ACD", right: "BCD" },
+      angle: { kind: "eq", left: "∠ACD", right: "∠BCD" },
     });
     expect(I10.conclusion).toEqual({ kind: "bisectedLine", segment: "AB", at: "D", halves: ["AD", "DB"] });
   });

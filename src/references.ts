@@ -43,6 +43,11 @@ const references = {
     name: "Common notion 3",
     text: "If equals be subtracted from equals, the remainders are equal.",
   },
+  "C.N. 4": {
+    name: "Common notion 4",
+    text: "Things which coincide with one another are equal to one another.",
+    gloss: "What fits exactly on something is equal to it: the ground for moving one figure onto another.",
+  },
   // Propositions cited before they are built here: what they state, until they can be opened.
   "I.4": {
     name: "Proposition 4",
@@ -73,6 +78,20 @@ const unstated = {
     text:
       "Euclid takes it for granted that these lines meet. Nothing in his postulates guarantees it: " +
       "it rests on the continuity of lines and circles, made explicit only in the 19th century.",
+  },
+  superposition: {
+    name: "Not stated by Euclid",
+    text:
+      "Euclid moves the triangle as if it were a rigid object, but none of his postulates allows a figure to be " +
+      "moved. Common notion 4 says what coincides is equal, not that a figure can be carried to coincide. " +
+      "Hilbert (1899) took this proposition as an axiom instead.",
+  },
+  oneLine: {
+    name: "Not stated by Euclid",
+    text:
+      "That two straight lines cannot enclose a space is not among Euclid's postulates; Heath thinks the sentence " +
+      "was added by a later editor. It needs that only one straight line joins two points, which the first " +
+      "postulate is read to say but does not state.",
   },
 } satisfies Record<string, Reference>;
 
