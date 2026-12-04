@@ -218,9 +218,9 @@ export function eyebrow(model: ProofModel): string {
   return `Book ${book} · Proposition ${number} · Problem`;
 }
 
-/** "Drag A or B", "Drag A, B or C": the free points, which the reader can move. */
+/** "Drag A or B …", "Drag A, B or C …": the free points, which the reader can move. */
 export function dragHint(model: ProofModel): string {
   const free = model.objects.filter((o) => o.kind === "point").map((o) => o.id);
   const names = free.length > 1 ? `${free.slice(0, -1).join(", ")} or ${free[free.length - 1]}` : free[0];
-  return `Drag ${names} — the construction follows`;
+  return `Drag ${names} to reshape the figure.`;
 }

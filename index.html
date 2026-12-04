@@ -31,18 +31,18 @@
     <main class="layout">
       <section class="figure-col" aria-label="Figure">
         <div class="figure-card">
-          <div class="figure-overlay">
-            <span id="hint" class="hint"></span>
-          </div>
           <div id="figure" class="figure"></div>
           <p id="notice" class="notice" role="status" hidden></p>
         </div>
+        <p class="caption">
+          <span id="hint" data-learn="drag"></span>
+          <span data-learn="keys">Press <kbd>←</kbd> <kbd>→</kbd> to step through the proof.</span>
+        </p>
       </section>
 
       <aside class="proof-col" aria-label="Proof">
         <span id="proof-eyebrow" class="eyebrow"></span>
         <h1 class="proof-title"><button type="button" id="proof-title" class="statement"></button></h1>
-        <p class="keys-hint">Use <kbd>←</kbd> <kbd>→</kbd> to step through the proof</p>
         <ol id="steps" class="steps"></ol>
       </aside>
     </main>

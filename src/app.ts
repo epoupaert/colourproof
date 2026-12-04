@@ -19,6 +19,60 @@ function h<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, tex
   return node;
 }
 
+// ---- How to use the page, said once ----------------------------------------------------
+// One line under the figure says what can be done: drag the points, step with the arrow keys.
+// Each sentence goes once the reader has done it, and stays gone on later visits.
+
+const LEARNED = "geo.learned";
+const learned = new Set<string>(
+  (() => {
+    try {
+      return JSON.parse(localStorage.getItem(LEARNED) ?? "[]") as string[];
+    } catch {
+      return [];
+    }
+  })(),
+);
+/** Keys can be pressed only where there is a keyboard, which a fine pointer suggests. */
+const hasKeys = window.matchMedia("(hover: hover) and (pointer: fine)");
+
+/** Show the sentences not yet learned; fade out those just learned. */
+function renderCaptions() {
+  for (const p of document.querySelectorAll<HTMLElement>(".caption")) {
+    let any = false;
+    for (const s of p.querySelectorAll<HTMLElement>("[data-learn]")) {
+      const what = s.dataset.learn!;
+      const shown = !learned.has(what) && (what !== "keys" || hasKeys.matches);
+      if (shown) {
+        s.hidden = false;
+        s.classList.remove("is-learned");
+        any = true;
+      } else if (!s.hidden && !s.classList.contains("is-learned")) {
+        s.classList.add("is-learned");
+        window.setTimeout(() => {
+          s.hidden = true;
+          if (![...p.querySelectorAll<HTMLElement>("[data-learn]")].some((x) => !x.hidden)) p.hidden = true;
+        }, 600);
+        any = true;
+      }
+    }
+    if (any) p.hidden = false;
+    else if (![...p.querySelectorAll<HTMLElement>("[data-learn]")].some((x) => !x.hidden)) p.hidden = true;
+  }
+}
+
+function learn(what: string) {
+  if (learned.has(what)) return;
+  learned.add(what);
+  try {
+    localStorage.setItem(LEARNED, JSON.stringify([...learned]));
+  } catch {
+    // Private browsing: it is forgotten with the page.
+  }
+  renderCaptions();
+  document.querySelectorAll(`.is-inviting[data-invite="${what}"]`).forEach((n) => n.classList.remove("is-inviting"));
+}
+
 /** What a mention does when pointed at: set by each mounted proposition. */
 let onMention: (ids: string[] | null) => void = () => {};
 
@@ -423,6 +477,7 @@ function mount(model: ProofModel): Mounted {
     if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
     if ((e.target as HTMLElement).closest?.("input, textarea, select, [contenteditable]")) return;
     e.preventDefault();
+    learn("keys");
     stepBy(e.key === "ArrowRight" ? 1 : -1);
   };
   document.addEventListener("keydown", onKey);
@@ -542,14 +597,17 @@ function mount(model: ProofModel): Mounted {
     // Figure side: a card laid exactly over this page's figure, with its own controls.
     const figureHost = h("div", "sheet-figure");
     const card = h("div", "figure-card is-sheet");
-    const overlay = h("div", "figure-overlay");
-    overlay.append(h("span", ""), h("span", "hint", `Drag ${either(L.drag)} and both proofs follow`));
     const figureEl = h("div", "figure");
     const notice = h("p", "notice");
     notice.setAttribute("role", "status");
     notice.hidden = true;
-    card.append(overlay, figureEl, notice);
-    figureHost.append(card);
+    card.append(figureEl, notice);
+    // What is new here: the page underneath moves too.
+    const caption = h("p", "caption");
+    const said = h("span", "", `Drag ${either(L.drag)} to reshape both figures.`);
+    said.dataset.learn = "sheet-drag";
+    caption.append(said);
+    figureHost.append(card, caption);
     const controls = controlsIn(card, { reset, step: stepBy });
 
     // Text side: where it comes from, and the reused proof.
@@ -571,8 +629,6 @@ function mount(model: ProofModel): Mounted {
     (title as HTMLButtonElement).type = "button";
     statementInto(title, r.statement);
     heading.append(title);
-    const keys = h("p", "keys-hint");
-    keys.innerHTML = "Use <kbd>←</kbd> <kbd>→</kbd> to step through the proof";
     title.addEventListener("click", () => goTo(STATEMENT));
     const onStatement = (on: boolean) => state.layer && set({ layer: { ...state.layer, hover: on ? STATEMENT : null } });
     title.addEventListener("pointerenter", (e) => e.pointerType === "mouse" && onStatement(true));
@@ -580,7 +636,7 @@ function mount(model: ProofModel): Mounted {
     title.addEventListener("focus", () => onStatement(true));
     title.addEventListener("blur", () => onStatement(false));
     const list = h("ol", "steps");
-    proofHost.append(crumbs, eyebrowEl, heading, keys, list);
+    proofHost.append(crumbs, eyebrowEl, heading, list);
     const sub = stepList(r.steps, r.conclusion, list, {
       go: goTo,
       hover: (n) => state.layer && set({ layer: { ...state.layer, hover: n } }),
@@ -597,7 +653,10 @@ function mount(model: ProofModel): Mounted {
       model,
       (id, p) => set({ free: { ...state.free, [id]: p } }),
       (id) => set({ pointed: id ? { ids: [id], from: "figure" } : null }),
-      onDragState,
+      (dragging) => {
+        onDragState(dragging);
+        if (!dragging) learn("sheet-drag");
+      },
     );
     sheets.set(at, {
       sheet, figureHost, proofHost, figure, notice, title, controls,
@@ -717,8 +776,15 @@ function mount(model: ProofModel): Mounted {
     model,
     (id, p) => set({ free: { ...state.free, [id]: p } }),
     (id) => set({ pointed: id ? { ids: [id], from: "figure" } : null }),
-    onDragState,
+    (dragging) => {
+      onDragState(dragging);
+      if (!dragging) learn("drag");
+    },
   );
+  // Until the reader has dragged a point, the points that can be dragged invite it, once.
+  el("figure").dataset.invite = "drag";
+  el("figure").classList.toggle("is-inviting", !learned.has("drag"));
+  renderCaptions();
   onMention = (ids) => set({ pointed: ids ? { ids, from: "text" } : null });
   const mentionNodes = () => document.querySelectorAll<HTMLElement>(".layout .mention");
 

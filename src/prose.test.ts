@@ -43,7 +43,7 @@ describe("written proof of I.1", () => {
 describe("page text for I.1", () => {
   it("names the proposition and the points to drag", () => {
     expect(eyebrow(I1)).toBe("Book I · Proposition 1 · Problem");
-    expect(dragHint(I1)).toBe("Drag A or B — the construction follows");
+    expect(dragHint(I1)).toBe("Drag A or B to reshape the figure.");
   });
 });
 
@@ -108,7 +108,7 @@ describe("written proof of I.2", async () => {
   });
 
   it("names the three points to drag", () => {
-    expect(dragHint(I2)).toBe("Drag A, B or C — the construction follows");
+    expect(dragHint(I2)).toBe("Drag A, B or C to reshape the figure.");
     expect(eyebrow(I2)).toBe("Book I · Proposition 2 · Problem");
   });
 });

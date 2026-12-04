@@ -101,22 +101,6 @@ body {
   position: relative;
   overflow: hidden;
 }
-.figure-overlay {
-  position: absolute;
-  inset: 16px 18px auto;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 12px;
-  pointer-events: none;
-}
-.hint {
-  margin-left: auto;
-  font-family: var(--serif);
-  font-style: italic;
-  font-size: 15px;
-  color: var(--muted);
-}
 .figure {
   aspect-ratio: 4 / 3;
 }
@@ -603,22 +587,38 @@ body {
   white-space: nowrap;
 }
 
-/* The arrow keys step through the proof: said only where there is a keyboard and a mouse. */
-.keys-hint { display: none; margin: -2px 0 10px; font-size: 13px; color: var(--muted); }
-.keys-hint kbd {
+/* How to use the page: one line under the figure, in the book's own voice. Each sentence goes
+   once the reader has done what it says. */
+.caption {
+  margin: 10px 0 0;
+  font-family: var(--serif);
+  font-style: italic;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.caption[hidden], .caption [hidden] { display: none; }
+.caption > span { transition: opacity 0.5s; }
+.caption > span.is-learned { opacity: 0; }
+.caption kbd {
   display: inline-block;
-  min-width: 20px;
-  padding: 1px 5px;
+  min-width: 22px;
+  padding: 0 5px;
   border: 1px solid var(--line-strong);
   border-bottom-width: 2px;
   border-radius: 5px;
   background: var(--surface);
   /* Inter draws arrows small: a system face draws them at a readable size. */
-  font: 600 14px/1.2 system-ui, sans-serif;
+  font: 600 14px/1.35 system-ui, sans-serif;
+  font-style: normal;
   text-align: center;
   color: var(--ink);
 }
-@media (hover: hover) and (pointer: fine) { .keys-hint { display: block; } }
+
+/* The points that can be dragged invite it, twice, until the reader has dragged one. */
+@keyframes invite { 50% { r: 21px; opacity: 0.2; } }
+.is-inviting .fig-halo { animation: invite 1.4s ease-in-out 0.8s 2; }
+@media (prefers-reduced-motion: reduce) { .is-inviting .fig-halo { animation: none; } }
 
 /* The statement opens with a large red initial, two lines deep, as in Byrne. */
 .statement .initial {
