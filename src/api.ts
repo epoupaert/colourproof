@@ -1,6 +1,7 @@
 // The fluent API used to write a proof. It builds a ProofModel (plain data).
 
 import { dist, vec } from "./geometry";
+import type { AssumptionName, RefName } from "./references";
 import {
   choiceNeedsLine,
   choicePoints,
@@ -24,9 +25,22 @@ import {
 
 // ---- Specs: descriptions of objects before they enter a proof --------------
 
-export interface SegmentSpec {
-  kind: "segment";
-  ends: [string, string];
+/** A segment between two points. As a conclusion: `segment("A", "L").from("A").equals("BC")`. */
+export class SegmentSpec {
+  readonly kind = "segment";
+  constructor(
+    readonly ends: [string, string],
+    readonly at?: string,
+    readonly equalTo?: string,
+  ) {}
+  /** It starts at this point (one of its ends): "at the point A, AL …". */
+  from(point: string): SegmentSpec {
+    return new SegmentSpec(this.ends, point, this.equalTo);
+  }
+  /** It is equal to this segment. */
+  equals(other: string): SegmentSpec {
+    return new SegmentSpec(this.ends, this.at, other);
+  }
 }
 
 export class CircleSpec {
@@ -93,59 +107,59 @@ export class ExtendSpec {
   }
 }
 
-/** A triangle to construct by a proposition: `triangle("D", "A", "B").equilateral().on("AB")`. */
+/**
+ * A triangle: constructed by a proposition, `triangle("D", "A", "B").equilateral()` (D is new,
+ * on the segment AB, on the left of A → B as I.1 places it), or concluded.
+ */
 export class TriangleSpec {
   readonly kind = "triangle";
   constructor(
     readonly vertices: [string, string, string],
     readonly isEquilateral = false,
-    readonly onObjects: readonly string[] = [],
   ) {}
   equilateral(): TriangleSpec {
-    return new TriangleSpec(this.vertices, true, this.onObjects);
-  }
-  /** What it is constructed on: the given objects of the proposition that constructs it. */
-  on(...ids: string[]): TriangleSpec {
-    return new TriangleSpec(this.vertices, this.isEquilateral, [...this.onObjects, ...ids]);
+    return new TriangleSpec(this.vertices, true);
   }
 }
 
-export const segment = (a: string, b: string): SegmentSpec => ({ kind: "segment", ends: [a, b] });
+export const segment = (a: string, b: string): SegmentSpec => new SegmentSpec([a, b]);
 export const circle = (center: string): CircleSpec => new CircleSpec(center);
 export const point = (name: string): PointSpec => new PointSpec(name);
 /** Produce the straight line from → through beyond `through` (Post. 2). */
 export const extend = (from: string, through: string): ExtendSpec => new ExtendSpec(from, through);
 export const triangle = (a: string, b: string, c: string): TriangleSpec => new TriangleSpec([a, b, c]);
 
+// ---- Reasons ----------------------------------------------------------------------
+// Typed, so a reason that doesn't exist is caught as it is written: by(Post[3]), by(Def[15]),
+// by(CN[1]), by(I1).
+
+/** Euclid's postulates. */
+export const Post = { 1: "Post. 1", 2: "Post. 2", 3: "Post. 3" } as const satisfies Record<number, RefName>;
+/** Euclid's definitions. */
+export const Def = { 15: "Def. 15" } as const satisfies Record<number, RefName>;
+/** Euclid's common notions. */
+export const CN = { 1: "C.N. 1", 3: "C.N. 3" } as const satisfies Record<number, RefName>;
+
 /** A reference given as a proposition (`by(I1)`): what it constructs is brought in as one step. */
 export type ByProposition = Justification & { proof: ProofModel };
 
-/** The reason for a step: a postulate, definition or common notion ("Post. 3"), or a proposition (I1). */
+/** The reason for a step: a postulate, definition or common notion (Post[3]), or a proposition (I1). */
 export function by(ref: ProofModel): ByProposition;
-export function by(ref: string): Justification;
-export function by(ref: string | ProofModel): Justification | ByProposition {
+export function by(ref: RefName): Justification;
+export function by(ref: RefName | ProofModel): Justification | ByProposition {
   return typeof ref === "string" ? { kind: "by", ref } : { kind: "by", ref: ref.id, proof: ref };
 }
-export const unstated = (reason: string): Justification => ({ kind: "unstated", reason });
+/** What Euclid takes for granted without stating it: assumed("continuity"). */
+export const assumed = (reason: AssumptionName): Justification => ({ kind: "unstated", reason });
 
 export const eq = (left: string, right: string): Equality => ({ kind: "eq", left, right });
-export const equilateral = (a: string, b: string, c: string): Equilateral => ({
-  kind: "equilateral",
-  vertices: [a, b, c],
-});
-/** "At the point A, the straight line AL is placed equal to BC." */
-export const placedEqual = (point: string, segment: string, equalTo: string): PlacedEqual => ({
-  kind: "placedEqual",
-  point,
-  segment,
-  equalTo,
-});
 
 // ---- The builder -------------------------------------------------------------
 
 class ProofBuilder {
   private objects: GeoObject[] = [];
   private steps: Step[] = [];
+  private positions: Record<string, [number, number]> | null = null;
 
   constructor(
     private readonly id: string,
@@ -154,15 +168,26 @@ class ProofBuilder {
   ) {}
 
   /**
-   * What the proposition is given: points and segments. Their points are the free
-   * (draggable) ones, placed at `positions` to start with.
+   * Where the given points start, on the author's figure. It comes first: each step is checked
+   * on that figure as it is written, so a mistake is reported at the line that makes it.
    */
-  given(specs: SegmentSpec | PointSpec | (SegmentSpec | PointSpec)[], positions: Record<string, [number, number]>): this {
+  layout(positions: Record<string, [number, number]>): this {
+    if (this.steps.length) throw new Error("layout: place the points before .given(...)");
+    this.positions = positions;
+    return this;
+  }
+
+  /** What the proposition is given: points and segments. Their points are the free (draggable) ones. */
+  given(specs: SegmentSpec | PointSpec | (SegmentSpec | PointSpec)[]): this {
     const at = this.steps.length;
+    const positions = this.positions;
+    if (!positions) throw new Error("given: place the points first, with .layout({ A: [x, y], … })");
+    const named = new Set<string>();
     const freePoint = (p: string) => {
+      named.add(p);
       if (this.find(p)) return;
       const pos = positions[p];
-      if (!pos) throw new Error(`given: no position for point ${p}`);
+      if (!pos) throw new Error(`layout: no position for point ${p}`);
       this.add({ kind: "point", id: p, introducedAt: at, initial: vec(pos[0], pos[1]) });
     };
     const ids = (Array.isArray(specs) ? specs : [specs]).map((s) => {
@@ -173,11 +198,13 @@ class ProofBuilder {
       s.ends.forEach(freePoint);
       return this.addSegment(s, at);
     });
+    const extra = Object.keys(positions).filter((p) => !named.has(p));
+    if (extra.length) throw new Error(`layout: ${extra.join(", ")} ${extra.length > 1 ? "are" : "is"} not given`);
     this.steps.push({ kind: "given", objects: ids, justification: { kind: "given" } });
     return this;
   }
 
-  /** Construct by a proposition: `construct(triangle("D","A","B").equilateral().on("AB"), by(I1))`. */
+  /** Construct by a proposition: `construct(triangle("D", "A", "B").equilateral(), by(I1))`. */
   construct(spec: TriangleSpec, justification: ByProposition): this;
   construct(
     specs: CircleSpec | SegmentSpec | ExtendSpec | (CircleSpec | SegmentSpec | ExtendSpec)[],
@@ -232,8 +259,9 @@ class ProofBuilder {
 
   /**
    * Bring in what a proposition constructs, as one step. What is asked for is matched against
-   * the proposition: its givens against `.on(...)`, its conclusion against the object asked for.
-   * That gives the names of its points here (I.1's C is I.2's D); its own circles become helpers.
+   * the proposition's conclusion: the triangle's one new vertex is the point it constructs, and
+   * the others, in the order written, are its given line (I.1's A, B, C are I.2's A, B, D).
+   * Its own circles become helpers.
    */
   private reuse(proof: ProofModel, spec: unknown): this {
     const c = proof.conclusion;
@@ -243,35 +271,26 @@ class ProofBuilder {
       throw new Error(`by(${proof.id}): ${proof.id} constructs ${what}; ${why}`);
     };
     if (c.kind !== "equilateral") throw new Error(`by(${proof.id}): cannot reuse ${proof.id} yet`);
-    if (!(spec instanceof TriangleSpec) || !spec.isEquilateral) return fail("ask for one, e.g. triangle(\"D\", \"A\", \"B\").equilateral().on(\"AB\")");
+    if (!(spec instanceof TriangleSpec) || !spec.isEquilateral) return fail('ask for one, e.g. triangle("D", "A", "B").equilateral()');
 
-    // Its givens, matched in order with what the triangle is constructed on.
-    const givens = proof.steps[0].objects;
-    if (spec.onObjects.length !== givens.length) fail(`say what it is constructed on, e.g. .on("AB")`);
-    const renaming: Record<string, string> = {};
-    givens.forEach((g, i) => {
-      const theirs = proof.objects.find((o) => o.id === g)!;
-      const id = spec.onObjects[i];
-      if (theirs.kind === "segment") {
-        const ours = this.segmentByName(id);
-        renaming[theirs.ends[0]] = ours.ends[0];
-        renaming[theirs.ends[1]] = ours.ends[1];
-      } else {
-        this.expectPoint(id);
-        renaming[g] = id;
-      }
-    });
+    // Its given line: the ends of a segment of its own, given in its first step.
+    const given = proof.steps[0].objects.map((g) => proof.objects.find((o) => o.id === g)!);
+    const line = given.length === 1 && given[0].kind === "segment" ? given[0] : fail("cannot match its givens yet");
+    const theirFresh = c.vertices.filter((v) => !line.ends.includes(v));
 
-    // Its conclusion, matched with the triangle asked for: the vertex not given is the new point.
-    const known = new Set(Object.values(renaming));
-    const fresh = spec.vertices.filter((v) => !known.has(v));
-    const theirFresh = c.vertices.filter((v) => !(v in renaming));
-    if (fresh.length !== 1 || theirFresh.length !== 1) {
-      fail(`the triangle ${spec.vertices.join("")} must have the ends of ${spec.onObjects.join(", ")} and one new point`);
-    }
-    if (this.find(fresh[0])) fail(`${fresh[0]} is already in this proof; name the new point`);
-    renaming[theirFresh[0]] = fresh[0];
-    return this.bringIn(proof, renaming, spec.vertices.join(""));
+    // The triangle asked for: one new point, and the ends of a line of this proof.
+    const fresh = spec.vertices.filter((v) => !this.find(v));
+    const ends = spec.vertices.filter((v) => this.find(v));
+    const name = spec.vertices.join("");
+    if (fresh.length !== 1 || ends.length !== 2) fail(`the triangle ${name} must have one new point and the ends of a line`);
+    const ours = this.findSegment(ends.join(""));
+    if (!ours) fail(`there is no line ${ends.join("")} to construct it on; join ${ends.join(" and ")} first`);
+    const renaming: Record<string, string> = {
+      [line.ends[0]]: ends[0],
+      [line.ends[1]]: ends[1],
+      [theirFresh[0]]: fresh[0],
+    };
+    return this.bringIn(proof, renaming, name);
   }
 
   private bringIn(proof: ProofModel, renaming: Record<string, string>, triangleName: string): this {
@@ -319,7 +338,7 @@ class ProofBuilder {
           if (existing) {
             full[o.id] = existing.id;
           } else {
-            full[o.id] = this.addSegment({ kind: "segment", ends }, at);
+            full[o.id] = this.addSegment(new SegmentSpec(ends), at);
             created.push(full[o.id]);
           }
           break;
@@ -337,7 +356,7 @@ class ProofBuilder {
           throw new Error(`by(${proof.id}): cannot bring in a ${o.kind} yet`);
       }
     }
-    this.steps.push({ kind: "apply", proof, renaming: full, objects: created, justification: by(proof.id) });
+    this.steps.push({ kind: "apply", proof, renaming: full, objects: created, justification: { kind: "by", ref: proof.id } });
     return this;
   }
 
@@ -434,17 +453,26 @@ class ProofBuilder {
     return undefined;
   }
 
-  /** Conclude the problem (quod erat faciendum) and return the finished model. */
-  qef(conclusion: Conclusion): ProofModel {
-    if (conclusion.kind === "equilateral") {
-      const [a, b, c] = conclusion.vertices;
+  /**
+   * What the proof establishes, and the finished model: `triangle("A", "B", "C").equilateral()`,
+   * or `segment("A", "L").from("A").equals("BC")`.
+   */
+  concludes(what: TriangleSpec | SegmentSpec): ProofModel {
+    let conclusion: Conclusion;
+    if (what instanceof TriangleSpec) {
+      if (!what.isEquilateral) throw new Error(`concludes: say what the triangle ${what.vertices.join("")} is, e.g. .equilateral()`);
+      const [a, b, c] = what.vertices;
       for (const p of [a, b, c]) this.expectPoint(p);
+      conclusion = { kind: "equilateral", vertices: [a, b, c] } satisfies Equilateral;
       // The triangle appears with the last step, which establishes it.
       this.add({ kind: "triangle", id: a + b + c, introducedAt: this.steps.length - 1, vertices: [a, b, c] });
     } else {
-      this.expectPoint(conclusion.point);
-      this.segmentByName(conclusion.segment);
-      this.segmentByName(conclusion.equalTo);
+      const name = what.ends.join("");
+      const seg = this.segmentByName(name);
+      if (!what.at || !what.ends.includes(what.at)) throw new Error(`concludes: say which end of ${name} is placed, e.g. .from("${what.ends[0]}")`);
+      if (!what.equalTo) throw new Error(`concludes: say what ${name} equals, e.g. .equals("BC")`);
+      const equalTo = this.segmentByName(what.equalTo);
+      conclusion = { kind: "placedEqual", point: what.at, segment: seg.id, equalTo: equalTo.id } satisfies PlacedEqual;
     }
     return {
       id: this.id,

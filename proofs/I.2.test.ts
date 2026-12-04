@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { by, circle, extend, point, proof, segment, triangle } from "../src/api";
+import { by, circle, extend, point, Post, proof, segment, triangle } from "../src/api";
 import { dist, isLeftOf, vec, type Vec } from "../src/geometry";
 import { evaluate, LINE_OVERSHOOT, type Scene } from "../src/model";
 import I1 from "./I.1";
@@ -144,42 +144,42 @@ describe("I.2 figure", () => {
 
 describe("builder errors for the new steps", () => {
   const start = () =>
-    proof("t", "test", { title: "test" }).given([point("A"), segment("B", "C")], { A: [0, 0], B: [1, 0], C: [2, 0] });
+    proof("t", "test", { title: "test" }).layout({ A: [0, 0], B: [1, 0], C: [2, 0] }).given([point("A"), segment("B", "C")]);
 
-  const joined = () => start().construct(segment("A", "B"), by("x"));
+  const joined = () => start().construct(segment("A", "B"), by(Post[1]));
 
   it("matches what is asked for against what the proposition constructs", () => {
-    expect(() => joined().construct(triangle("D", "A", "B").on("AB") as never, by(I1))).toThrow(
+    expect(() => joined().construct(triangle("D", "A", "B") as never, by(I1))).toThrow(
       /I\.1 constructs an equilateral triangle on a given straight line; ask for one/,
     );
     expect(() => joined().construct(circle("A").through("B") as never, by(I1))).toThrow(/ask for one/);
   });
 
-  it("needs to know what the triangle is constructed on, and that it exists", () => {
-    expect(() => joined().construct(triangle("D", "A", "B").equilateral(), by(I1))).toThrow(/constructed on/);
-    expect(() => joined().construct(triangle("D", "A", "Z").equilateral().on("AZ"), by(I1))).toThrow(/AZ/);
+  it("needs the line it is constructed on to be drawn", () => {
+    expect(() => start().construct(triangle("D", "A", "B").equilateral(), by(I1))).toThrow(/no line AB .* join A and B first/);
+    expect(() => joined().construct(triangle("D", "A", "C").equilateral(), by(I1))).toThrow(/no line AC/);
   });
 
   it("needs one new point, with the other two the ends of the line", () => {
-    expect(() => joined().construct(triangle("D", "E", "B").equilateral().on("AB"), by(I1))).toThrow(/one new point/);
-    expect(() => joined().construct(triangle("C", "A", "B").equilateral().on("AB"), by(I1))).toThrow(/C is already/);
+    expect(() => joined().construct(triangle("D", "E", "B").equilateral(), by(I1))).toThrow(/one new point/);
+    expect(() => joined().construct(triangle("C", "A", "B").equilateral(), by(I1))).toThrow(/one new point/);
   });
 
   it("asks which proposition constructs a triangle", () => {
-    expect(() => joined().construct(triangle("D", "A", "B").equilateral().on("AB") as never, by("I.1"))).toThrow(
+    expect(() => joined().construct(triangle("D", "A", "B").equilateral() as never, by(Post[1]))).toThrow(
       /say which proposition/,
     );
   });
 
   it("asks which meeting point of a circle and a line to take", () => {
     const b = start()
-      .construct(extend("A", "B").to("E"), by("x"))
-      .construct(circle("B").through("C").as("γ"), by("x"));
-    expect(() => b.let(point("G").on("γ").on("AE"), by("x"))).toThrow(/beyond/);
+      .construct(extend("A", "B").to("E"), by(Post[1]))
+      .construct(circle("B").through("C").as("γ"), by(Post[1]));
+    expect(() => b.let(point("G").on("γ").on("AE"), by(Post[1]))).toThrow(/beyond/);
   });
 
   it("needs a produced line to be named", () => {
-    expect(() => start().construct(extend("A", "B"), by("x"))).toThrow(/missing \.to/);
+    expect(() => start().construct(extend("A", "B"), by(Post[1]))).toThrow(/missing \.to/);
   });
 });
 

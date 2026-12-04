@@ -10,7 +10,7 @@ export interface Reference {
   gloss?: string;
 }
 
-export const REFERENCES: Record<string, Reference> = {
+const references = {
   "Post. 1": {
     name: "Postulate 1",
     text: "To draw a straight line from any point to any point.",
@@ -43,14 +43,22 @@ export const REFERENCES: Record<string, Reference> = {
     name: "Common notion 3",
     text: "If equals be subtracted from equals, the remainders are equal.",
   },
-};
+} satisfies Record<string, Reference>;
+
+/** The references a proof can cite: "Post. 3", "Def. 15", "C.N. 1"… */
+export type RefName = keyof typeof references;
+export const REFERENCES: Record<string, Reference> = references;
 
 /** Why Euclid's unstated steps hold, by the reason recorded in the proof. */
-export const UNSTATED: Record<string, Reference> = {
+const unstated = {
   continuity: {
     name: "Not stated by Euclid",
     text:
       "Euclid takes it for granted that these lines meet. Nothing in his postulates guarantees it: " +
       "it rests on the continuity of lines and circles, made explicit only in the 19th century.",
   },
-};
+} satisfies Record<string, Reference>;
+
+/** What a proof may assume without Euclid stating it: "continuity". */
+export type AssumptionName = keyof typeof unstated;
+export const UNSTATED: Record<string, Reference> = unstated;

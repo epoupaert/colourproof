@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { by, circle, point, proof, segment } from "../src/api";
+import { by, circle, point, Post, proof, segment } from "../src/api";
 import { dist, isLeftOf, vec, type Vec } from "../src/geometry";
 import { evaluate, type Scene } from "../src/model";
 import I1 from "./I.1";
@@ -89,21 +89,21 @@ describe("I.1 figure", () => {
 });
 
 describe("builder errors", () => {
-  const start = () => proof("t", "test", { title: "test" }).given(segment("A", "B"), { A: [0, 0], B: [1, 0] });
+  const start = () => proof("t", "test", { title: "test" }).layout({ A: [0, 0], B: [1, 0] }).given(segment("A", "B"));
 
   it("rejects unknown points and circles", () => {
-    expect(() => start().construct(circle("Z").through("A").as("γ"), by("x"))).toThrow(/Unknown point Z/);
-    expect(() => start().let(point("C").on("α").on("β").leftOf("AB"), by("x"))).toThrow(/Unknown object α/);
+    expect(() => start().construct(circle("Z").through("A").as("γ"), by(Post[1]))).toThrow(/Unknown point Z/);
+    expect(() => start().let(point("C").on("α").on("β").leftOf("AB"), by(Post[1]))).toThrow(/Unknown object α/);
   });
 
   it("asks which intersection to take", () => {
     const b = start()
-      .construct(circle("A").through("B").as("α"), by("x"))
-      .construct(circle("B").through("A").as("β"), by("x"));
-    expect(() => b.let(point("C").on("α").on("β"), by("x"))).toThrow(/meet in 2 points; say which, e\.g\. \.leftOf/);
+      .construct(circle("A").through("B").as("α"), by(Post[1]))
+      .construct(circle("B").through("A").as("β"), by(Post[1]));
+    expect(() => b.let(point("C").on("α").on("β"), by(Post[1]))).toThrow(/meet in 2 points; say which, e\.g\. \.leftOf/);
   });
 
   it("rejects duplicate names", () => {
-    expect(() => start().construct(segment("A", "B"), by("x"))).toThrow(/Duplicate object AB/);
+    expect(() => start().construct(segment("A", "B"), by(Post[1]))).toThrow(/Duplicate object AB/);
   });
 });
