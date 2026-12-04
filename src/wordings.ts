@@ -28,6 +28,8 @@ export interface Kit {
 
 export interface Wording {
   id: "euclid" | "modern";
+  /** Its name on the page's switch. */
+  label: string;
   /** What the proposition sets out to do. */
   statement(model: ProofModel): string;
   /** The mark that closes a proof. */
@@ -68,6 +70,7 @@ const SAID: Record<string, string> = {
 
 export const euclid: Wording = {
   id: "euclid",
+  label: "Euclid",
   // Heath's own words where we have them; otherwise said in his manner, from what it concludes.
   statement: (model) =>
     HEATH[model.id] ??
@@ -149,6 +152,7 @@ const choiceWords = (p: MeetPoint, k: Kit): Run[] =>
 
 export const modern: Wording = {
   id: "modern",
+  label: "Modern",
   statement: (model) =>
     model.conclusion.kind === "equilateral"
       ? "Construct an equilateral triangle on a given segment."

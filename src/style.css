@@ -629,3 +629,25 @@ body {
   line-height: 0.82;
   color: var(--beta);
 }
+
+/* ---- The wording switch: the same proof, in Euclid's words or in modern ones ---- */
+.proof-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.wording { display: inline-flex; gap: 2px; }
+.wording-item {
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font: 500 12.5px/1.2 var(--sans);
+  cursor: pointer;
+  transition: color 0.15s, background 0.15s;
+}
+.wording-item:hover { color: var(--ink); background: rgb(27 27 31 / 5%); }
+.wording-item[aria-pressed="true"] {
+  color: var(--ink);
+  /* Underlined in red, as the page's rubrication. */
+  text-decoration: underline 2px var(--beta);
+  text-underline-offset: 5px;
+}
+.wording-item:focus-visible { outline: 2px solid var(--alpha); outline-offset: 2px; }

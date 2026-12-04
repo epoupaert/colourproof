@@ -8,12 +8,21 @@ import { REFERENCES, UNSTATED, type Reference } from "./references";
 import { WORDINGS, type WordingId } from "./wordings";
 
 /**
- * Which wording the proof is written in: Euclid's by default, or ?wording=modern. (A switch on
- * the page is to come.)
+ * Which wording the proof is written in: the one in the address (?wording=modern), else the one
+ * last chosen, else Euclid's.
  */
+const WORDING_KEY = "geo.wording";
+const isWording = (w: string | null): w is WordingId => !!w && w in WORDINGS;
 const wording = (): WordingId => {
   const asked = new URLSearchParams(location.search).get("wording");
-  return asked && asked in WORDINGS ? (asked as WordingId) : "euclid";
+  if (isWording(asked)) return asked;
+  let saved: string | null = null;
+  try {
+    saved = localStorage.getItem(WORDING_KEY);
+  } catch {
+    // Private browsing: Euclid's.
+  }
+  return isWording(saved) ? saved : "euclid";
 };
 
 function el<T extends HTMLElement>(id: string): T {
@@ -322,11 +331,18 @@ interface Mounted {
   showStatement(on: boolean): void;
   /** Go back to the statement, the first stop. */
   toStatement(): void;
+  /** Where the reader is, to keep it when the page is rebuilt (in another wording). */
+  keep(): Kept;
   destroy(): void;
 }
 
-/** Build the page for one proposition. */
-function mount(model: ProofModel): Mounted {
+interface Kept {
+  step: number;
+  free: Record<string, Vec>;
+}
+
+/** Build the page for one proposition, where the reader was if `kept`. */
+function mount(model: ProofModel, kept?: Kept): Mounted {
   const written = prose(model, WORDINGS[wording()]);
   const last = model.steps.length - 1;
   /** The stop after the last step: the conclusion, with what it claims standing out. */
@@ -389,9 +405,9 @@ function mount(model: ProofModel): Mounted {
   // The figure and the text never talk to each other: both are drawn from this.
 
   const state = {
-    free: {} as Record<string, Vec>,
+    free: (kept?.free ?? {}) as Record<string, Vec>,
     /** The current stop: the statement at the start, then each step, then the conclusion. */
-    step: STATEMENT,
+    step: kept?.step ?? STATEMENT,
     /** A step being hovered or focused in the text, which previews it. */
     hover: null as number | null,
     /** A reused proposition opened over this proof: at which step, and where the reader is in it. */
@@ -859,6 +875,7 @@ function mount(model: ProofModel): Mounted {
   return {
     showStatement: (on) => !state.layer && set({ hover: on ? STATEMENT : null }),
     toStatement: () => !state.layer && goTo(STATEMENT),
+    keep: () => ({ step: state.step, free: state.free }),
     destroy() {
       cancelFit();
       baseControls.remove();
@@ -896,10 +913,10 @@ const links = PROOFS.map((p) => {
 
 let current: Mounted | null = null;
 
-function show() {
+function show(kept?: Kept) {
   const model = byHash();
   current?.destroy();
-  current = mount(model);
+  current = mount(model, kept);
   for (const { a, id } of links) {
     const on = id === model.id;
     a.classList.toggle("is-on", on);
@@ -916,5 +933,31 @@ statement.addEventListener("pointerenter", (e) => e.pointerType === "mouse" && c
 statement.addEventListener("pointerleave", () => current?.showStatement(false));
 statement.addEventListener("focus", () => current?.showStatement(true));
 statement.addEventListener("blur", () => current?.showStatement(false));
-window.addEventListener("hashchange", show);
+// The wording switch: the same proof, written another way, with the reader where they were.
+const switchHost = el("wording");
+const wordingButtons = (Object.keys(WORDINGS) as WordingId[]).map((id) => {
+  const b = h("button", "wording-item", WORDINGS[id].label);
+  b.type = "button";
+  b.addEventListener("click", () => {
+    if (id === wording()) return;
+    try {
+      localStorage.setItem(WORDING_KEY, id);
+    } catch {
+      // Private browsing: kept in the address only.
+    }
+    const url = new URL(location.href);
+    url.searchParams.set("wording", id);
+    history.replaceState(history.state, "", url);
+    renderSwitch();
+    show(current?.keep());
+  });
+  switchHost.append(b);
+  return { b, id };
+});
+function renderSwitch() {
+  for (const { b, id } of wordingButtons) b.setAttribute("aria-pressed", String(id === wording()));
+}
+renderSwitch();
+
+window.addEventListener("hashchange", () => show());
 show();
