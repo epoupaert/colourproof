@@ -485,6 +485,7 @@ body {
 .mention { border-radius: 3px; transition: background 0.15s, box-shadow 0.15s; }
 .mention.is-pointed { background: rgb(233 179 42 / 32%); box-shadow: 0 0 0 2px rgb(233 179 42 / 32%); }
 @media (hover: hover) { .mention:hover { background: rgb(27 27 31 / 7%); box-shadow: 0 0 0 2px rgb(27 27 31 / 7%); } }
+.mention-eq { padding: 0 2px; cursor: default; }
 
 /* ---- A reused proposition, opened on a sheet over the page ---- */
 .layer-crumbs {

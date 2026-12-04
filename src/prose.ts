@@ -5,7 +5,8 @@ import type { GeoObject, Justification, ProofModel, Step } from "./model";
 
 /** A piece of text: plain, or a mention of a figure object (shown in its colour). */
 /** `label` is how the object is written here when it differs from its id (BA for the segment AB). */
-export type Run = { text: string } | { ref: string; tone: Tone; label?: string };
+/** `eq`: an equals sign, and the two things it says are equal. */
+export type Run = { text: string; eq?: [string, string] } | { ref: string; tone: Tone; label?: string };
 
 export interface ProseStep {
   runs: Run[];
@@ -45,6 +46,8 @@ function write(model: ProofModel): { steps: ProseStep[]; conclusion: Run[] } {
   const ref = (id: string, label?: string): Run =>
     label && label !== id ? { ref: id, tone: tone.get(id) ?? "ink", label } : { ref: id, tone: tone.get(id) ?? "ink" };
   const t = (text: string): Run => ({ text });
+  // Non-breaking spaces keep an equality on one line.
+  const equals = (left: string, right: string): Run => ({ text: " = ", eq: [left, right] });
 
   /** Turn free text into runs, recognising object names as whole words. */
   const mention = (text: string): Run[] => {
@@ -58,7 +61,11 @@ function write(model: ProofModel): { steps: ProseStep[]; conclusion: Run[] } {
       last = m.index + m[1].length;
     }
     if (last < text.length) runs.push(t(text.slice(last)));
-    return runs;
+    // "DL = DG" in a reason: the sign between two names says they are equal.
+    return runs.map((r, i) => {
+      const [a, b] = [runs[i - 1], runs[i + 1]];
+      return "text" in r && /^\s*=\s*$/.test(r.text) && a && "ref" in a && b && "ref" in b ? equals(a.ref, b.ref) : r;
+    });
   };
 
   /** "X", "X and Y", "X, Y and Z" */
@@ -122,8 +129,7 @@ function write(model: ProofModel): { steps: ProseStep[]; conclusion: Run[] } {
         throw new Error(`No sentence for letting a ${o.kind}`);
       }
       case "claim": {
-        // Non-breaking spaces keep an equality on one line.
-        const eq = [ref(step.claim.left), t(" = "), ref(step.claim.right)];
+        const eq = [ref(step.claim.left), equals(step.claim.left, step.claim.right), ref(step.claim.right)];
         if (step.because) return [t("Since "), ...mention(step.because), t(", "), ...eq, t(".")];
         const j = step.justification;
         const statement = j.kind === "by" ? STATEMENTS[j.ref] : undefined;
@@ -146,7 +152,7 @@ function write(model: ProofModel): { steps: ProseStep[]; conclusion: Run[] } {
     if (step.kind !== "apply") return undefined;
     const n = (id: string) => step.renaming[id] ?? id;
     const rename = (r: Run): Run => {
-      if ("text" in r) return r;
+      if ("text" in r) return r.eq ? { ...r, eq: [n(r.eq[0]), n(r.eq[1])] } : r;
       const id = n(r.ref);
       // Keep how the reused proof writes it ("α", "BA"), with points renamed (C → D).
       const shown = r.label ? r.label.replace(/[A-Z]/g, (p) => n(p)) : id;

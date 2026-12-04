@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import I1 from "../proofs/I.1";
-import { dragHint, eyebrow, plain, prose } from "./prose";
+import { dragHint, eyebrow, plain, prose, type Run } from "./prose";
 
 describe("written proof of I.1", () => {
   const p = prose(I1);
@@ -97,6 +97,14 @@ describe("written proof of I.2", async () => {
     // Mentions point at I.2's objects: I.1's circles are I.2's helpers.
     const refs = subs[3].runs.flatMap((r) => ("ref" in r ? [r.ref] : []));
     expect(refs).toEqual(["D", "I.1/α", "I.1/β"]);
+  });
+
+  it("ties each equals sign to the pair it says is equal, in reasons too, renamed when reused", () => {
+    const eqs = (runs: Run[]) => runs.flatMap((r) => ("eq" in r && r.eq ? [r.eq.join("=")] : []));
+    expect(p.steps.map((s) => eqs(s.runs))).toEqual([
+      [], [], [], [], [], [], [], [], ["BC=BG"], ["DL=DG"], ["DL=DG", "DA=DB", "AL=BG"], ["AL=BC"],
+    ]);
+    expect(p.steps[2].reused!.steps.map((s) => eqs(s.runs)).slice(5)).toEqual([["DA=AB"], ["DB=AB"], ["DA=DB"]]);
   });
 
   it("names the three points to drag", () => {

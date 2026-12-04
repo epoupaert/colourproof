@@ -20,17 +20,20 @@ function h<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, tex
 }
 
 /** What a mention does when pointed at: set by each mounted proposition. */
-let onMention: (id: string | null) => void = () => {};
+let onMention: (ids: string[] | null) => void = () => {};
 
-/** A name in the text that stands for an object of the figure: pointing at it shows that object. */
-function mentionOf(node: HTMLElement, id: string) {
-  node.dataset.ref = id;
-  node.addEventListener("pointerenter", (e) => e.pointerType === "mouse" && onMention(id));
+/**
+ * A name in the text that stands for an object of the figure: pointing at it shows that object.
+ * An equals sign stands for both sides: pointing at it shows the pair.
+ */
+function mentionOf(node: HTMLElement, ids: string[]) {
+  if (ids.length === 1) node.dataset.ref = ids[0];
+  node.addEventListener("pointerenter", (e) => e.pointerType === "mouse" && onMention(ids));
   node.addEventListener("pointerleave", (e) => e.pointerType === "mouse" && onMention(null));
   // No hover on touch: a tap shows the object for a moment.
   node.addEventListener("pointerdown", (e) => {
     if (e.pointerType === "mouse") return;
-    onMention(id);
+    onMention(ids);
     window.setTimeout(() => onMention(null), 1200);
   });
   return node;
@@ -38,8 +41,14 @@ function mentionOf(node: HTMLElement, id: string) {
 
 function runsTo(parent: HTMLElement, runs: Run[]) {
   for (const r of runs) {
-    if ("text" in r) parent.append(r.text);
-    else parent.append(mentionOf(h("i", `mention text-${r.tone}`, r.label ?? r.ref), r.ref));
+    if ("text" in r) {
+      if (!r.eq) parent.append(r.text);
+      else {
+        const sign = mentionOf(h("span", "mention mention-eq", "="), r.eq);
+        sign.setAttribute("aria-label", `${r.eq[0]} equals ${r.eq[1]}`);
+        parent.append(r.text.slice(0, 1), sign, r.text.slice(2));
+      }
+    } else parent.append(mentionOf(h("i", `mention text-${r.tone}`, r.label ?? r.ref), [r.ref]));
   }
 }
 
@@ -330,8 +339,8 @@ function mount(model: ProofModel): Mounted {
     layer: null as { at: number; step: number; hover: number | null; card: number | null } | null,
     /** A step whose reason is shown (its slip is open). */
     card: null as number | null,
-    /** One object pointed at, by its name in the text or in the figure itself. */
-    pointed: null as { id: string; from: "text" | "figure" } | null,
+    /** Objects pointed at: one by its name in the text or in the figure itself, two by an equals sign. */
+    pointed: null as { ids: string[]; from: "text" | "figure" } | null,
   };
   let timer: number | undefined;
 
@@ -587,7 +596,7 @@ function mount(model: ProofModel): Mounted {
       figureEl,
       model,
       (id, p) => set({ free: { ...state.free, [id]: p } }),
-      (id) => set({ pointed: id ? { id, from: "figure" } : null }),
+      (id) => set({ pointed: id ? { ids: [id], from: "figure" } : null }),
       onDragState,
     );
     sheets.set(at, {
@@ -692,10 +701,10 @@ function mount(model: ProofModel): Mounted {
     el("figure"),
     model,
     (id, p) => set({ free: { ...state.free, [id]: p } }),
-    (id) => set({ pointed: id ? { id, from: "figure" } : null }),
+    (id) => set({ pointed: id ? { ids: [id], from: "figure" } : null }),
     onDragState,
   );
-  onMention = (id) => set({ pointed: id ? { id, from: "text" } : null });
+  onMention = (ids) => set({ pointed: ids ? { ids, from: "text" } : null });
   const mentionNodes = () => document.querySelectorAll<HTMLElement>(".layout .mention");
 
   function update() {
@@ -706,17 +715,17 @@ function mount(model: ProofModel): Mounted {
     const reach = stuck ? 0 : Math.min(Math.max(state.step, state.hover ?? -1), last);
     const pointed = state.pointed;
     const fromText = pointed?.from === "text";
-    const plusPointed = (ids: Iterable<string>) => new Set([...ids, ...(pointed ? [pointed.id] : [])]);
+    const plusPointed = (ids: Iterable<string>) => new Set([...ids, ...(pointed?.ids ?? [])]);
 
     // This page: always drawn as the reader left it (under a sheet, it is seen through it).
     const atEnd = focus === END;
     const atStatement = focus === STATEMENT;
     const view: View = {
       reach,
-      // A name pointed at in the text: that object alone. At the conclusion, only what it claims
+      // A name pointed at in the text: that object alone (an equals sign: the pair). At the conclusion, only what it claims
       // stands out; on the statement, also what is given.
       highlight: fromText && !state.layer
-        ? new Set([pointed!.id])
+        ? new Set(pointed!.ids)
         : atStatement
           ? statementObjects
           : atEnd
@@ -738,7 +747,7 @@ function mount(model: ProofModel): Mounted {
       S.figure.render(scene, {
         reach: last,
         only: stuck ? new Set() : L.frames[Math.max(step, hover ?? -1)].visible,
-        highlight: fromText ? new Set([pointed!.id]) : k === STATEMENT ? lit : plusPointed(lit),
+        highlight: fromText ? new Set(pointed!.ids) : k === STATEMENT ? lit : plusPointed(lit),
         dim: hover !== null || k === L.frames.length - 1 || fromText || state.layer.card !== null,
         helpers: true,
         tones: L.tones,
@@ -751,8 +760,8 @@ function mount(model: ProofModel): Mounted {
       const [a, b] = stuck.ends;
       notice.textContent = `${a} sits on ${b}, so there is no line ${stuck.id} to build on. Drag them apart.`;
     }
-    // An object pointed at in the figure: every place the text names it.
-    for (const node of mentionNodes()) node.classList.toggle("is-pointed", node.dataset.ref === pointed?.id);
+    // What is pointed at: every place the text names it.
+    for (const node of mentionNodes()) node.classList.toggle("is-pointed", !!pointed?.ids.includes(node.dataset.ref ?? ""));
     renderProof();
     renderPlayer();
   }
