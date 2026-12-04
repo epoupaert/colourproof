@@ -1,20 +1,21 @@
 :root {
-  /* Byrne palette */
-  --alpha: #1f5fa8;
-  --beta: #c4302b;
-  --fill: #e9b32a;
-  --ink: #1b1b1f;
+  /* Byrne's pigments, printed flat, and black ink */
+  --alpha: #1d4e8f;
+  --beta: #d03a25;
+  --fill: #f0b416;
+  --ink: #000000;
 
-  /* Ground and neutrals */
-  --ground: #f5f4f0;
-  --surface: #ffffff;
-  --surface-soft: #fcfbf9;
+  /* The paper: one warm off-white for the whole page; a lighter sheet for what is lifted from it */
+  --ground: #f4efe2;
+  --surface: #fbf8f0;
+  --surface-soft: #f8f4ea;
   --line: #e6e3dc;
   --line-strong: #ddd9d0;
   --muted: #5e5b55;
   --faint: #a9a49a;
 
-  --serif: "Newsreader", Georgia, serif;
+  --serif: "Libre Caslon Text", Georgia, serif;
+  --initial: "Libre Caslon Display", "Libre Caslon Text", Georgia, serif;
   --sans: "Inter", system-ui, sans-serif;
 
   --radius-card: 18px;
@@ -95,13 +96,10 @@ body {
 }
 
 /* Figure card */
+/* The figure is drawn on the page itself, as in Byrne: no card, no frame, no grid. */
 .figure-card {
   position: relative;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-card);
   overflow: hidden;
-  box-shadow: var(--shadow-card);
 }
 .figure-overlay {
   position: absolute;
@@ -113,18 +111,14 @@ body {
   pointer-events: none;
 }
 .hint {
-  padding: 7px 12px;
-  border-radius: 999px;
-  background: var(--ground);
-  color: #3f3d38;
-  font-size: 12.5px;
-  font-weight: 500;
+  margin-left: auto;
+  font-family: var(--serif);
+  font-style: italic;
+  font-size: 15px;
+  color: var(--muted);
 }
 .figure {
   aspect-ratio: 4 / 3;
-  background-image: radial-gradient(circle, #d9d5cc 1px, transparent 1.2px);
-  background-size: 20px 20px;
-  background-position: 0 0;
 }
 .figure svg {
   display: block;
@@ -187,11 +181,12 @@ body {
 .bg-ink { background: var(--ink); }
 
 .fig-fill { opacity: 0.55; }
-.fig-circle { fill: none; stroke-width: 2; }
-.fig-segment { stroke-width: 3; stroke-linecap: round; }
-.fig-segment.is-given { stroke-width: 3.5; }
-.fig-point.is-free { fill: var(--ink); stroke: #fff; stroke-width: 2.5; }
-.fig-point.is-derived { fill: #fff; stroke: var(--ink); stroke-width: 2; }
+/* Byrne's lines are flat and weighty. */
+.fig-circle { fill: none; stroke-width: 2.4; }
+.fig-segment { stroke-width: 3.5; stroke-linecap: round; }
+.fig-segment.is-given { stroke-width: 4; }
+.fig-point.is-free { fill: var(--ink); stroke: var(--ground); stroke-width: 2.5; }
+.fig-point.is-derived { fill: var(--ground); stroke: var(--ink); stroke-width: 2; }
 .fig-halo { fill: var(--ink); opacity: 0.08; transition: r 0.15s ease; }
 .fig-halo.is-active { r: 22px; }
 .fig-handle { fill: transparent; pointer-events: all; cursor: grab; }
@@ -250,9 +245,9 @@ body {
   box-shadow: 0 1px 2px rgb(27 27 31 / 5%), 0 6px 18px rgb(27 27 31 / 5%);
 }
 .step.is-active .num {
-  background: var(--ink);
-  border-color: var(--ink);
-  color: #fff;
+  background: var(--beta);
+  border-color: var(--beta);
+  color: var(--surface);
 }
 .num {
   width: 26px;
@@ -264,7 +259,8 @@ body {
   align-items: center;
   justify-content: center;
   font: 500 12px/1 var(--sans);
-  color: var(--muted);
+  /* Rubrication: the numbers in red. */
+  color: var(--beta);
 }
 .chip {
   margin-top: 2px;
@@ -339,8 +335,8 @@ body {
 .fig-fill { transition: opacity 0.5s; }
 .fig-fill.is-dim { opacity: 0.12; }
 .fig-halo.is-dim { opacity: 0.04; }
-.fig-circle.is-lit { stroke-width: 3.4; }
-.fig-segment.is-lit { stroke-width: 5; }
+.fig-circle.is-lit { stroke-width: 3.6; }
+.fig-segment.is-lit { stroke-width: 5.5; }
 .fig-label.is-lit { font-weight: 500; }
 
 /* Keep the figure and its controls on screen on a laptop. */
@@ -511,7 +507,7 @@ body {
   inset: 12px 14px auto;
   z-index: 5;
   border-radius: 6px;
-  background: rgb(251 250 246 / 76%);
+  background: rgb(250 247 239 / 76%);
   -webkit-backdrop-filter: blur(4px) saturate(0.6);
   backdrop-filter: blur(4px) saturate(0.6);
   border: 1px solid rgb(27 27 31 / 10%);
@@ -522,8 +518,6 @@ body {
 .sheet-figure { position: absolute; display: flex; flex-direction: column; gap: 14px; }
 .sheet-proof { position: absolute; display: flex; flex-direction: column; gap: 12px; }
 /* On the sheet, the figure has no card and no grid: it is drawn on the paper itself. */
-.figure-card.is-sheet { background: transparent; border-color: transparent; box-shadow: none; }
-.is-sheet .figure { background-image: none; }
 
 /* Where it can't be seen through (no blur, narrow screen): an opaque page that covers everything. */
 .sheet.is-opaque {
@@ -535,8 +529,6 @@ body {
   backdrop-filter: none;
   box-shadow: none;
 }
-.is-opaque .figure-card.is-sheet { background: var(--surface); border-color: var(--line); box-shadow: var(--shadow-card); }
-.is-opaque .is-sheet .figure { background-image: radial-gradient(circle, #d9d5cc 1px, transparent 1.2px); }
 
 @keyframes sheet-in { from { transform: translateX(56px); opacity: 0; } }
 @keyframes sheet-out { to { transform: translateX(56px); opacity: 0; } }
@@ -569,8 +561,9 @@ body {
 .slip-gloss { margin-top: 8px !important; font-size: 13.5px; line-height: 1.45; color: #57544d; }
 
 /* Letters keep a thin outline in the paper's colour: a line passing under a letter is cut, as on maps. */
-.fig-label { paint-order: stroke; stroke: var(--surface); stroke-width: 4.5px; stroke-linejoin: round; }
-.is-sheet .fig-label { stroke: rgb(251 250 246); }
+.fig-label { paint-order: stroke; stroke: var(--ground); stroke-width: 4.5px; stroke-linejoin: round; }
+.is-sheet .fig-label { stroke: rgb(248 244 234); }
+.is-opaque .is-sheet .fig-label { stroke: var(--ground); }
 
 /* ---- Controls in the figure's corners ---- */
 .fig-ctl {
@@ -626,3 +619,13 @@ body {
   color: var(--ink);
 }
 @media (hover: hover) and (pointer: fine) { .keys-hint { display: block; } }
+
+/* The statement opens with a large red initial, two lines deep, as in Byrne. */
+.statement .initial {
+  float: left;
+  margin: 3px 5px -4px -2px;
+  font-family: var(--initial);
+  font-size: 3.05em;
+  line-height: 0.82;
+  color: var(--beta);
+}

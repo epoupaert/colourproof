@@ -52,6 +52,17 @@ function runsTo(parent: HTMLElement, runs: Run[]) {
   }
 }
 
+/** The statement, opening with a large red initial, as Byrne opens each proposition. */
+function statementInto(node: HTMLElement, text: string) {
+  const initial = h("span", "initial", text[0]);
+  initial.setAttribute("aria-hidden", "true");
+  const rest = h("span", "", text.slice(1));
+  rest.setAttribute("aria-hidden", "true");
+  node.replaceChildren(initial, rest);
+  // Read as one sentence, not as a letter and a fragment.
+  node.setAttribute("aria-label", text);
+}
+
 /** What a proof's conclusion claims: its segments, their ends, and the triangle or point it names. */
 function claimedBy(model: ProofModel): Set<string> {
   const c = model.conclusion;
@@ -421,10 +432,9 @@ function mount(model: ProofModel): Mounted {
   const [, number] = model.id.split(".");
   document.title = `Euclid ${model.id} — a proof you can see and touch`;
   el("crumb-current").textContent = `Proposition ${number}`;
-  el("figure-eyebrow").textContent = `Figure · ${model.id}`;
   el("hint").textContent = dragHint(model);
   el("proof-eyebrow").textContent = eyebrow(model);
-  el("proof-title").textContent = model.statement;
+  statementInto(el("proof-title"), model.statement);
 
   // ---- Written proof -----------------------------------------------------------
 
@@ -557,8 +567,9 @@ function mount(model: ProofModel): Mounted {
     const eyebrowEl = h("span", "eyebrow", `${r.id}, used in step ${at + 1} of ${model.id}`);
     // As on its own page: the statement is the first stop, and hovering it shows what it speaks of.
     const heading = h("h2", "proof-title");
-    const title = h("button", "statement", r.statement);
+    const title = h("button", "statement");
     (title as HTMLButtonElement).type = "button";
+    statementInto(title, r.statement);
     heading.append(title);
     const keys = h("p", "keys-hint");
     keys.innerHTML = "Use <kbd>←</kbd> <kbd>→</kbd> to step through the proof";
