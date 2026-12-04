@@ -843,7 +843,6 @@ function mount(model: ProofModel, kept?: Kept): Mounted {
             : plusPointed([...mentions[focus], ...model.steps[focus].objects]),
       dim: !state.layer && (state.hover !== null || atEnd || fromText || state.card !== null),
       // A step that reuses a proposition, in focus: its construction lines, faintly.
-      helpers: !state.layer && !atEnd && !atStatement && model.steps[focus].kind === "apply",
     };
     figure.render(scene, view);
 
@@ -859,7 +858,6 @@ function mount(model: ProofModel, kept?: Kept): Mounted {
         only: stuck ? new Set() : L.frames[Math.max(step, hover ?? -1, 0)].visible,
         highlight: fromText ? new Set(pointed!.ids) : k === STATEMENT ? lit : plusPointed(lit),
         dim: hover !== null || k === L.frames.length - 1 || fromText || state.layer.card !== null,
-        helpers: true,
         tones: L.tones,
       });
       S.notice.hidden = !stuck;

@@ -60,8 +60,6 @@ interface Parts {
   /** The object this element belongs to (for a tick mark: its segment). */
   object: string;
   introducedAt: number;
-  /** Drawn only when the view asks for helpers. */
-  helper?: boolean;
   /** Built inside a call (I.2 inside I.3): drawn only when the call is opened. */
   inside?: boolean;
   /** The shape is a text label placed at a point (the named end of a produced line). */
@@ -86,8 +84,6 @@ export interface View {
   highlight: Set<string>;
   /** Fade everything else (while a step is hovered). */
   dim: boolean;
-  /** Show the helpers of a reused proposition (its step is in focus, or opened). */
-  helpers: boolean;
   /** When set, only these objects are drawn, whatever the reach (a reused proposition, opened). */
   only?: Set<string>;
   /** Objects drawn faint, as context. */
@@ -225,11 +221,11 @@ export function createFigure(
     const shape = svg("polygon", { class: `fig-fill fill-${tone.get(o.id)}` }, fills);
     parts.set(o.id, { object: o.id, introducedAt: o.introducedAt, inside: inside.has(o.id), shape, hit: hitArea("polygon", o.id, hitFills) });
   }
-  // A called proposition's circles: drawn faintly when its step is in focus, and when it is opened.
+  // A called proposition's circles: drawn when it is opened (on the page, a call is one step).
   for (const o of internals) {
     if (o.kind !== "circle") continue;
     const shape = svg("circle", { class: "fig-helper stroke-ink" }, lines);
-    parts.set(o.id, { object: o.id, introducedAt: o.introducedAt, helper: true, shape });
+    parts.set(o.id, { object: o.id, introducedAt: o.introducedAt, inside: true, shape });
   }
   for (const o of model.objects) {
     if (o.kind !== "circle") continue;
@@ -329,7 +325,7 @@ export function createFigure(
   const isVisible = (key: string, part: Parts, view: View) =>
     view.only
       ? view.only.has(part.object) && !key.startsWith("tick:")
-      : part.introducedAt <= view.reach && (!part.helper || view.helpers) && !part.inside;
+      : part.introducedAt <= view.reach && !part.inside;
 
   /** The scene as seen through the camera. */
   const through = (scene: Scene): Scene => {
