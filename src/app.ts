@@ -4,6 +4,7 @@ import { createFigure, frameFor, HOME, sameCamera, tones, VIEW, type Box, type C
 import { dist, type Vec } from "./geometry";
 import { conclusionSegments, evaluate, holds, isFree, placeAlong, placePolar, type ProofModel, type Scene } from "./model";
 import { register } from "./registry";
+import { optimise } from "./layout";
 import { dragHint, eyebrow, prose, type ProseStep, type Reused, type Run } from "./prose";
 import { REFERENCES, UNSTATED, type Reference } from "./references";
 import { WORDINGS, type WordingId } from "./wordings";
@@ -422,8 +423,10 @@ function mount(model: ProofModel, kept?: Kept): Mounted {
   // ---- Shared state ----------------------------------------------------------
   // The figure and the text never talk to each other: both are drawn from this.
 
+  // Trying the layout optimiser (?auto): the figure starts, and resets, where it places the points.
+  const home: Record<string, Vec> = new URLSearchParams(location.search).has("auto") ? optimise(model).free : {};
   const state = {
-    free: (kept?.free ?? {}) as Record<string, Vec>,
+    free: (kept?.free ?? home) as Record<string, Vec>,
     /** The current stop: the statement at the start, then each step, then the conclusion. */
     step: kept?.step ?? STATEMENT,
     /** A step being hovered or focused in the text, which previews it. */
@@ -610,7 +613,7 @@ function mount(model: ProofModel, kept?: Kept): Mounted {
   };
   /** Back to where the proof places its points, and to the author's framing. */
   const reset = () => {
-    set({ free: {} });
+    set({ free: home });
     moveCamera(HOME);
   };
 
@@ -786,7 +789,7 @@ function mount(model: ProofModel, kept?: Kept): Mounted {
   const stopName = (step: number, end: number) =>
     step === STATEMENT ? "Statement" : step === end ? "Conclusion" : `Step ${step + 1} of ${end}`;
   const renderControls = () => {
-    const moved = Object.keys(state.free).length > 0;
+    const moved = state.free !== home;
     const into = (c: Controls, step: number, end: number) => {
       c.reset.hidden = !moved;
       c.prev.disabled = step === STATEMENT;
