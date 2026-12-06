@@ -2,6 +2,7 @@
 
 import { tones, type Tone } from "./figure";
 import { isFree, OUTSIDE, partsOf, RIGHT, SUM, type Extension, type Justification, type ProofModel, type Step } from "./model";
+import { register } from "./registry";
 import { euclid, isTheorem, type Kit, type Wording } from "./wordings";
 import type { Equality } from "./model";
 
@@ -66,6 +67,34 @@ function write(model: ProofModel, wording: Wording): { steps: ProseStep[]; concl
     if (byId.get(id)?.kind === "triangle") return [{ text: wording.id === "euclid" ? "the triangle " : "triangle " }, ref(id, label?.replace(/^△/, ""))];
     return id.includes(SUM) || id === RIGHT ? wording.sum(partsOf(id), here) : byId.get(id)?.kind === "angle" ? wording.angle(id, here) : [ref(id, label)];
   };
+  // How each equality was written where it was established, step by step.
+  const writings = model.steps.map((s): { e: Equality; written: [string, string] }[] => {
+    if (s.kind === "claim") return [{ e: s.claim, written: s.written }];
+    if (s.kind === "given") return (s.conditions ?? []).map((e, i) => ({ e, written: s.written?.[i] ?? [e.left, e.right] }));
+    if (s.kind === "suppose" && s.assumes) return s.assumes.map((e, i) => ({ e, written: s.written[i] }));
+    if (s.kind === "apply") {
+      // What the proposition establishes, in this proof's names, as the author asked for them (AC for CA).
+      const n = (id: string) => s.renaming[id] ?? id;
+      const w = (id: string) => s.written?.[id] ?? id;
+      // Only those it was asked for by name: an id alone says nothing of how the author writes it.
+      return register(s.proof).capabilities.facts.flatMap((f) => {
+        const e: Equality = { kind: "eq", left: n(f.left), right: n(f.right) };
+        return s.written?.[e.left] || s.written?.[e.right] ? [{ e, written: [w(e.left), w(e.right)] as [string, string] }] : [];
+      });
+    }
+    return [];
+  });
+  /** The step being written: what was shown before it can be quoted as it was written. */
+  let writing = model.steps.length;
+  const shown = (e: Equality): [string, string] | undefined => {
+    for (let i = Math.min(writing, writings.length) - 1; i >= 0; i--) {
+      for (const x of writings[i]) {
+        if (x.e.left === e.left && x.e.right === e.right) return x.written;
+        if (x.e.left === e.right && x.e.right === e.left) return [x.written[1], x.written[0]];
+      }
+    }
+    return undefined;
+  };
   // Non-breaking spaces keep an equality on one line.
   // Angles are named as the wording names them ("the angle DAF", "∠DAF").
   const eqIn = (kit: Kit) => (e: Equality, written?: [string, string]): Run[] => [
@@ -81,7 +110,8 @@ function write(model: ProofModel, wording: Wording): { steps: ProseStep[]; concl
     list,
     refs: (ids) => list(ids.map((id) => [ref(id)])),
     distance: (a, b) => ref(segmentId(a, b), a + b),
-    eq: (e, written) => eqIn(k)(e, written),
+    eq: (e, written) => eqIn(k)(e, written ?? shown(e)),
+    shown,
     magnitude: (id, written) => side(k, id, written),
     endOf: (line) => model.objects.find((e) => e.kind === "end" && e.line === line)!.id,
   };
@@ -94,7 +124,7 @@ function write(model: ProofModel, wording: Wording): { steps: ProseStep[]; concl
       partsOf(id).forEach((p, j) => names[j]?.length === 3 && byId.get(p)?.kind === "angle" && as.set(p, names[j]));
     });
     const named: Kit = { ...k, as };
-    named.eq = eqIn(named);
+    named.eq = (e, written) => eqIn(named)(e, written ?? shown(e));
     named.magnitude = (id) => side(named, id);
     return named;
   };
@@ -192,11 +222,13 @@ function write(model: ProofModel, wording: Wording): { steps: ProseStep[]; concl
     }
   };
 
-  const steps = model.steps.map((s) => {
+  const steps = model.steps.map((s, i) => {
+    writing = i;
     const written: ProseStep = { runs: sentence(s), chip: chip(s) };
     const r = reused(s);
     return r ? { ...written, reused: r } : written;
   });
+  writing = model.steps.length;
   return { steps, conclusion: wording.conclusion(model.conclusion, k) };
 }
 

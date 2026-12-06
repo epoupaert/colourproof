@@ -56,7 +56,8 @@ describe("I.15", () => {
   });
 
   it("concludes the vertical angles equal", () => {
-    expect(I15.conclusion).toEqual({ kind: "equalAngles", angles: ["∠CEA", "∠DEB"] });
+    expect(I15.conclusion).toEqual({ kind: "equalAngles", angles: ["∠CEA", "∠DEB"], written: ["AEC", "DEB"] });
+    expect(plain(prose(I15).conclusion)).toBe("Therefore the angle AEC is equal to the angle DEB.");
   });
 
   it("reads as Heath writes it, and in modern words", () => {
@@ -74,6 +75,6 @@ describe("I.15", () => {
     expect(plain(now.steps[0].runs)).toBe("Let the lines AB and CD cross at E.");
     expect(plain(now.steps[1].runs)).toBe("AE stands on the line CD, so ∠CEA + ∠AED = 180°.");
     expect(plain(now.steps[4].runs)).toBe("Taking ∠AED from both sides leaves ∠CEA = ∠BED.");
-    expect(plain(now.conclusion)).toBe("Hence ∠CEA = ∠DEB.");
+    expect(plain(now.conclusion)).toBe("Hence ∠AEC = ∠DEB.");
   });
 });

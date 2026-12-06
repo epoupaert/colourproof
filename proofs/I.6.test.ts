@@ -70,8 +70,8 @@ describe("I.6", () => {
       "For, if AB is unequal to AC, one of them is greater. Let AB be greater.",
       "Let BD be cut off from AB equal to AC.",
       "Join DC.",
-      "Since BD = CA, BC is common, and the angle DBC = the angle ACB, the base DC = the base AB.",
-      "Since BD = CA, BC is common, and the angle DBC = the angle ACB, the triangle DBC = the triangle ACB.",
+      "Since BD = AC, BC is common, and the angle DBC = the angle ACB, the base DC = the base AB.",
+      "Since BD = AC, BC is common, and the angle DBC = the angle ACB, the triangle DBC = the triangle ACB.",
       "Thus the triangle DBC, the less, is equal to the triangle ACB, the greater: which is impossible.",
     ]);
     expect(p.steps.map((s) => s.chip.label)).toEqual(["Given", "Suppose", "I.3", "Post. 1", "I.4", "I.4", "C.N. 5"]);

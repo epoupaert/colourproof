@@ -97,8 +97,13 @@ export interface Kit {
   refs(ids: string[]): Run[];
   /** A distance by its endpoints in order ("BA"), linked to the segment if one exists. */
   distance(a: string, b: string): Run;
-  /** An equality, its sign pointing at both sides. */
+  /** An equality, its sign pointing at both sides; named as `written`, or else as where it was shown. */
   eq(e: Equality, written?: [string, string]): Run[];
+  /**
+   * How an equality was written where it was established, before the step being written: "BD …
+   * equal to AC" (I.6's I.3), so the reasons that quote it later name it so.
+   */
+  shown(e: Equality): [string, string] | undefined;
   /** The named end of a produced line (E for DE). */
   endOf(line: string): string;
   /** How the step being written names angles, where it differs from their ids (DBA for ∠ABD). */
@@ -224,14 +229,16 @@ const awayFrom = (step: Apply, k: Kit) => {
 };
 
 /** Each side of two triangles compared, as written from their vertices: AD and AE, AF common… */
-const sidesOf = (g: Triangles) => {
+const sidesOf = (g: Triangles, k: Kit) => {
   const [[a1, v, b1], [a2, w, b2]] = g.triangles.map((t) => [...t]);
+  // A side equal to another: as it was written where that was shown. A common side: as the triangles name it.
+  const as = (e: Equality, own: [string, string]): [string, string] => (e.left !== e.right && k.shown(e)) || own;
   return {
     sides: [
-      { e: g.sides[0], written: [v + a1, w + a2] as [string, string] },
-      { e: g.sides[1], written: [v + b1, w + b2] as [string, string] },
+      { e: g.sides[0], written: as(g.sides[0], [v + a1, w + a2]) },
+      { e: g.sides[1], written: as(g.sides[1], [v + b1, w + b2]) },
     ],
-    base: g.base ? { e: g.base, written: [a1 + b1, a2 + b2] as [string, string] } : null,
+    base: g.base ? { e: g.base, written: as(g.base, [a1 + b1, a2 + b2]) } : null,
   };
 };
 
@@ -536,7 +543,7 @@ export const euclid: Wording = {
     if (g?.kind === "radii") return [k.t("Since "), k.ref(g.center), k.t(" is the centre of "), k.ref(g.circle), k.t(", "), ...eq, k.t(".")];
     // "Since AD = AE, AF is common, and the base DF = the base EF, the angle DAF = the angle EAF."
     if (g?.kind === "triangles") {
-      const { sides, base } = sidesOf(g);
+      const { sides, base } = sidesOf(g, k);
       const said = (s: { e: Equality; written: [string, string] }) =>
         s.e.left === s.e.right ? [k.ref(s.e.left, s.written[0]), k.t(" is common")] : k.eq(s.e, s.written);
       // "… and the angle FAC is common" (I.5: one angle of both triangles).
@@ -744,8 +751,11 @@ export const euclid: Wording = {
           k.ref(c.triangles[0]), k.t(" to the triangle "), k.ref(c.triangles[1]), k.t(", and the remaining angles to the remaining angles, "),
           ...k.list(c.angles.map(([x, y]) => [...euclid.angle(x, k), k.t(" to "), ...euclid.angle(y, k)])), k.t("."),
         ];
-      case "equalAngles":
-        return [k.t("Therefore "), ...euclid.angle(c.angles[0], k), k.t(" is equal to "), ...euclid.angle(c.angles[1], k), k.t(".")];
+      case "equalAngles": {
+        // Named as the author wrote the conclusion (I.15: AEC, not CEA), or else as where it was shown.
+        const w = c.written ?? k.shown({ kind: "eq", left: c.angles[0], right: c.angles[1] });
+        return [k.t("Therefore "), ...k.magnitude(c.angles[0], w?.[0]), k.t(" is equal to "), ...k.magnitude(c.angles[1], w?.[1]), k.t(".")];
+      }
       case "angleSum":
         return [k.t("Therefore "), ...euclid.sum(c.angles, k), k.t(" are equal to two right angles.")];
       case "perpendicular": {
@@ -984,7 +994,7 @@ export const modern: Wording = {
     if (g?.kind === "radii") return [...eq, k.t(", as radii of "), k.ref(g.circle), k.t(".")];
     // "Triangles DAF and EAF have AD = AE, AF in common and DF = EF, so ∠DAF = ∠EAF."
     if (g?.kind === "triangles") {
-      const { sides, base } = sidesOf(g);
+      const { sides, base } = sidesOf(g, k);
       const said = (s: { e: Equality; written: [string, string] }) =>
         s.e.left === s.e.right ? [k.ref(s.e.left, s.written[0]), k.t(" in common")] : k.eq(s.e, s.written);
       const last = base ? k.eq(base.e, base.written) : g.angle!.left === g.angle!.right ? [...modern.angle(g.angle!.left, k), k.t(" in common")] : k.eq(g.angle!);
@@ -1155,7 +1165,7 @@ export const modern: Wording = {
           k.t(": the triangles are congruent."),
         ];
       case "equalAngles":
-        return [k.t("Hence "), ...k.eq({ kind: "eq", left: c.angles[0], right: c.angles[1] }), k.t(".")];
+        return [k.t("Hence "), ...k.eq({ kind: "eq", left: c.angles[0], right: c.angles[1] }, c.written), k.t(".")];
       case "angleSum":
         return [k.t("Hence "), ...modern.sum(c.angles, k), k.t(" = 180°.")];
       case "perpendicular":

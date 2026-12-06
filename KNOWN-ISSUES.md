@@ -19,11 +19,11 @@ Strike an item when it is fixed, with the commit.
 
 ## Names that differ from Heath
 
-3. **Triangle sides under their stored name** inside a step's reasons: "Since CA = AD" (I.20),
-   "BD = CA" (I.6), "CB = BD" (I.7), "AB = CA" (I.5). Heath writes AC, DA, DB.
-   Givens, I.3 calls and conclusions already use the names as written.
-4. **I.15's conclusion reads ∠CEA** where the proof writes AEC. Inequality conclusions keep the
-   written names; equal-angle conclusions do not.
+3. ~~**Triangle sides under their stored name** inside a step's reasons.~~ Fixed: a fact quoted
+   as a reason is named as it was written where it was established (I.6 "BD = AC", I.5 "BF = CG",
+   I.7 "CB = DB"). I.20's "CA = AD" follows the proof's own `.equals("CA")`.
+4. ~~**I.15's conclusion reads ∠CEA** where the proof writes AEC.~~ Fixed: equal-angle conclusions
+   keep the names the author wrote.
 5. **Wording drift.**
    - I.14's I.13 step says "the straight line CE"; Heath has "CBE".
    - Every absurdity ends "which is impossible"; Heath's I.6 says "absurd".

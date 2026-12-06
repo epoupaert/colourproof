@@ -540,6 +540,8 @@ export interface Congruent {
 export interface EqualAngles {
   kind: "equalAngles";
   angles: [string, string];
+  /** The angles as the author wrote them ("AEC" for ∠CEA), where that differs from their ids. */
+  written?: [string, string];
 }
 
 /**

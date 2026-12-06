@@ -81,9 +81,9 @@ describe("I.5", () => {
       "Since AF = AG, AC = AB, and the angle FAC is common, the base FC = the base GB.",
       "Since AF = AG, AC = AB, and the angle FAC is common, the angle ACF = the angle ABG.",
       "Since AC = AB, AF = AG, and the angle FAC is common, the angle AFC = the angle AGB.",
-      "Since AF = AG and AB = CA, BF = CG.",
-      "Since FC = GB, FB = GC, and the angle CFB = the angle BGC, the angle FBC = the angle GCB.",
-      "Since FB = GC, FC = GB, and the angle CFB = the angle BGC, the angle BCF = the angle CBG.",
+      "Since AF = AG and AB = AC, BF = CG.",
+      "Since FC = GB, BF = CG, and the angle CFB = the angle BGC, the angle FBC = the angle GCB.",
+      "Since BF = CG, FC = GB, and the angle CFB = the angle BGC, the angle BCF = the angle CBG.",
       "Since the angle ABG = the angle ACF and the angle CBG = the angle BCF, the angle ABC = the angle ACB.",
     ]);
     expect(p.steps.map((s) => s.chip.label)).toEqual(["Given", "Post. 2", "Any point", "I.3", "Post. 1", "I.4", "I.4", "I.4", "C.N. 3", "I.4", "I.4", "C.N. 3"]);

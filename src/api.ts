@@ -1943,7 +1943,8 @@ class ProofBuilder {
       if (!facts.some((f) => (f.left === x && f.right === y) || (f.left === y && f.right === x))) {
         throw new Error(`concludes: the angles ${what.name} and ${what.equalTo} are not shown equal`);
       }
-      conclusion = { kind: "equalAngles", angles: [x, y] } satisfies EqualAngles;
+      const written: [string, string] = [what.name, what.equalTo];
+      conclusion = { kind: "equalAngles", angles: [x, y], ...(written.join() !== [x, y].map((a) => a.slice(1)).join() ? { written } : {}) } satisfies EqualAngles;
     } else if (what instanceof AngleSpec) {
       // "The angle BAC has been bisected by AF": two angles shown equal, each between AF and an arm.
       const whole = this.findAngle(what.name);

@@ -63,7 +63,7 @@ describe("I.7", () => {
       "Since AD = AC, the angle ACD = the angle ADC.",
       "But the angle ACD is greater than the angle DCB; therefore the angle ADC is greater than the angle DCB.",
       "Therefore the angle CDB is much greater than the angle DCB.",
-      "Since CB = BD, the angle CDB = the angle DCB.",
+      "Since CB = DB, the angle CDB = the angle DCB.",
       "But the angle CDB was also shown greater than the angle DCB: which is impossible.",
     ]);
     expect(p.steps.map((s) => s.chip.label)).toEqual(["Given", "Suppose", "Post. 1", "I.5", "C.N. 5", "C.N. 5", "I.5", "Unstated"]);
