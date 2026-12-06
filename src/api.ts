@@ -260,7 +260,12 @@ export const assumed = (reason: AssumptionName): Justification => ({ kind: "unst
 /** A point taken anywhere on a line: Euclid's "at random". */
 export const atRandom = (): Justification => ({ kind: "atRandom" });
 
-export const eq = (left: string, right: string): Equality => ({ kind: "eq", left, right });
+/** "△ABC": a triangle as a magnitude, in a claim (I.6: the triangle DBC equal to the triangle ACB). */
+export const TRIANGLE = "△";
+export const eq = (left: string | TriangleSpec, right: string | TriangleSpec): Equality => {
+  const name = (x: string | TriangleSpec) => (typeof x === "string" ? x : TRIANGLE + x.vertices.join(""));
+  return { kind: "eq", left: name(left), right: name(right) };
+};
 /** Angles taken together, as one side of an equality: `sum("CBA", "ABE")`. */
 export const sum = (...angles: string[]): string => sumOf(angles);
 /** Two right angles, as one side of an equality (I.13). */
@@ -332,7 +337,11 @@ class ProofBuilder {
     // A given point on a given line (I.11's C on AB) is placed along it, once the line is there.
     const onLine = new Set(list.flatMap((s) => (s.kind === "point" && s.onObjects.length ? [s.name] : [])));
     const names = [...new Set(list.flatMap(pointsOf))];
-    for (const p of names) {
+    // The apex of two equal angles at different points (I.6's A, of ABC and ACB) waits for those points.
+    const arm = (n: string, p: string) => n.length === 3 && (n[0] === p || n[2] === p);
+    const waits = (p: string) => conditions.some((c) => arm(c.left, p) && arm(c.right, p) && c.left[1] !== c.right[1]);
+    const order = [...names.filter((p) => !waits(p)), ...names.filter(waits)];
+    for (const p of order) {
       if (this.find(p) || onLine.has(p)) continue;
       const held = this.holdBy(p, conditions, at);
       if (held) continue;
@@ -428,6 +437,21 @@ class ProofBuilder {
    */
   private holdBy(p: string, conditions: Equality[], at: number): boolean {
     const known = (n: string) => [...n].every((x) => x !== p && this.find(x));
+    // Equal angles at the ends of a known line, p their common arm's end (I.6's A: ABC = ACB):
+    // raised over the line on the side the layout puts it, by one angle, the layout's two averaged.
+    for (const c of conditions) {
+      const [x, y] = [c.left, c.right];
+      if (x.length !== 3 || y.length !== 3 || x[1] === y[1] || !known(x[1]) || !known(y[1])) continue;
+      const ends = (n: string) => [n[0], n[2]];
+      if (!ends(x).includes(p) || !ends(y).includes(p) || !ends(x).includes(y[1]) || !ends(y).includes(x[1])) continue;
+      const base: [string, string] = [x[1], y[1]];
+      const [pos, b0, b1] = [this.positions?.[p], this.positions?.[base[0]], this.positions?.[base[1]]];
+      if (!pos || !b0 || !b1) throw new Error(`layout: no position for point ${p}`);
+      const angles = this.raisedAngles(base, pos);
+      const t = (angles[0] + angles[1]) / 2;
+      this.add({ kind: "raised", id: p, introducedAt: at, base, angles: [t, t] });
+      return true;
+    }
     // Two angles at one point, on either side of a line, together two right angles (I.14's ABC, ABD):
     // p is in a straight line with the other outer arm, as far from the vertex as the layout puts it.
     for (const c of conditions) for (const [angles, rights] of [[c.left, c.right], [c.right, c.left]]) {
@@ -482,6 +506,22 @@ class ProofBuilder {
     }
     this.add({ kind: "polar", id: p, introducedAt: at, center, length: [...length[1]] as [string, string], direction });
     return true;
+  }
+
+  /** The signed angles at the ends of a base to a point, as a raised point keeps them (see RaisedPoint). */
+  private raisedAngles(base: [string, string], p: [number, number]): [number, number] {
+    const scene = this.scene();
+    const [b0, b1] = base.map((id) => {
+      const s = scene.get(id);
+      if (s?.kind === "point") return s.p;
+      const q = this.positions?.[id];
+      return q ? vec(q[0], q[1]) : vec(0, 0);
+    });
+    const turn = (t: number) => Math.atan2(Math.sin(t), Math.cos(t));
+    const d = Math.atan2(b1.y - b0.y, b1.x - b0.x);
+    const a0 = turn(Math.atan2(p[1] - b0.y, p[0] - b0.x) - d);
+    const a1 = turn(Math.PI + d - Math.atan2(p[1] - b1.y, p[0] - b1.x));
+    return [a0, a1];
   }
 
   /** Whether two lines have one length, or two angles one size (or angles taken together), on a figure. */
@@ -707,6 +747,7 @@ class ProofBuilder {
       angleSum: "nothing: it proves angles equal to two right angles",
       unequal: "nothing: it proves one thing greater than another",
       straight: "nothing: it proves two lines in a straight line",
+      equalSides: "nothing: it proves two sides equal",
       perpendicular: "a straight line at right angles to another",
     }[c.kind];
     const fail = (why: string): never => {
@@ -795,7 +836,7 @@ class ProofBuilder {
       const theirStart = theirSeg.ends.find((e) => theirGreater.ends.includes(e))!;
       const theirOther = theirGreater.ends.find((e) => e !== theirStart)!;
       const inputs = bound({ [theirStart]: g0, [theirOther]: g1, [theirLess.ends[0]]: l0, [theirLess.ends[1]]: l1 });
-      return this.call(proof, inputs, { [theirFresh[0]]: fresh }, { [c.from]: spec.within });
+      return this.call(proof, inputs, { [theirFresh[0]]: fresh }, { [c.from]: spec.within, [c.equalTo]: spec.equalTo });
     }
 
     if (c.kind === "bisectedAngle") {
@@ -986,6 +1027,15 @@ class ProofBuilder {
   private magnitude(n: string, at: number, said: string): string {
     // Three letters name an angle (DAF); two, a line; angles taken together, a sum (CBA+ABE).
     const one = (x: string) => (x.length === 3 ? (this.findAngle(x) ?? this.addAngle(x, at)) : (this.findSegment(x)?.id ?? this.addOverlay(x, at)));
+    // A triangle, as a whole (I.6's DBC): one drawn on these points, or drawn now.
+    if (n.startsWith(TRIANGLE)) {
+      const vs = [...n.slice(TRIANGLE.length)] as [string, string, string];
+      for (const v of vs) this.expectPoint(v);
+      const known = this.objects.find((o) => o.kind === "triangle" && [...o.vertices].sort().join() === [...vs].sort().join());
+      if (known) return known.id;
+      this.add({ kind: "triangle", id: vs.join(""), introducedAt: at, vertices: vs });
+      return vs.join("");
+    }
     if (!n.includes(SUM)) return n === RIGHT ? n : one(n);
     // Angles taken together, or lines (I.20's BA, AC): not the one with the other.
     const parts = partsOf(n);
@@ -1120,6 +1170,13 @@ class ProofBuilder {
       return this.supposeBent(bent);
     }
     const plain = cases as (Equality | Unequal)[];
+    const holdsHere = (c: Equality | Unequal) => {
+      if (c.kind !== "greater") return true;
+      const [x, y] = [c.greater, c.less].map((n) => (n.length === 2 ? this.findSegment(n)?.id : this.findAngle(n)));
+      return !x || !y || holds({ kind: "greater", greater: x, less: y }, this.scene());
+    };
+    // One case the figure cannot have, while the givens hold a point (I.6: AB greater than AC): drawn.
+    if (plain.length === 1 && plain[0].kind === "greater" && !holdsHere(plain[0])) return this.supposeAgainst(plain[0]);
     const written = plain.map((c): [string, string] => (c.kind === "eq" ? [c.left, c.right] : c.said === "less" ? [c.less, c.greater] : [c.greater, c.less]));
     const said = `suppose ${written.map((w) => w.join(" ? ")).join(", ")}`;
     if (!cases.length) throw new Error(`${said}: suppose at least one case`);
@@ -1138,6 +1195,28 @@ class ProofBuilder {
    * "For, if possible, let BD not be in a straight line with BC" (I.14): the point a given condition
    * held in a straight line, placed off it as the layout draws it, while the case lasts.
    */
+  /**
+   * "For, if AB is unequal to AC, one of them is greater. Let AB be greater" (I.6): the case drawn,
+   * the point the givens held by equal angles raised by the angles the layout draws instead.
+   */
+  private supposeAgainst(c: Unequal): this {
+    const at = this.steps.length;
+    const said = `suppose ${c.greater} > ${c.less}`;
+    const written: [string, string] = c.said === "less" ? [c.less, c.greater] : [c.greater, c.less];
+    const [g, l] = [c.greater, c.less].map((n) => this.magnitude(n, at, said));
+    const held = this.objects.filter((o) => o.kind === "raised");
+    if (!held.length) throw new Error(`${said}: it does not hold, and no given point can be placed otherwise to show it`);
+    this.supposing = held.map((o) => {
+      const pos = this.positions?.[o.id];
+      if (o.kind !== "raised" || !pos) throw new Error(`layout: no position for point ${o.id}`);
+      return { ...o, angles: this.raisedAngles(o.base, pos) };
+    });
+    const unequal: Unequal = { kind: "greater", greater: g, less: l, ...(c.said ? { said: c.said } : {}) };
+    if (!holds(unequal, this.scene())) throw new Error(`layout: draw ${c.greater} greater than ${c.less}, as the case supposes it`);
+    this.steps.push({ kind: "suppose", cases: [unequal], written: [written], relaxes: this.supposing, objects: [g, l], justification: { kind: "supposed" } });
+    return this;
+  }
+
   private supposeBent(s: Straight): this {
     const [a, b, c] = s.points;
     const said = `suppose not(straight(${a}${b}${c}))`;
@@ -1168,12 +1247,13 @@ class ProofBuilder {
     if (j.kind !== "by" || j.ref !== "C.N. 5") throw new Error("absurd: by(CN[5]), the whole greater than the part");
     const from = this.steps.map((s) => s.kind).lastIndexOf("suppose");
     const sums = this.sums();
-    let found: { equal: Equality; whole: string; part: string } | undefined;
+    let found: { equal: Equality; whole: string; part: string; written: [string, string] } | undefined;
     for (const s of this.steps.slice(from + 1).reverse()) {
       if (found || s.kind !== "claim") continue;
       const { left, right } = s.claim;
-      if (sums.contains(left, right)) found = { equal: s.claim, whole: left, part: right };
-      else if (sums.contains(right, left)) found = { equal: s.claim, whole: right, part: left };
+      const [wl, wr] = s.written;
+      if (sums.contains(left, right)) found = { equal: s.claim, whole: left, part: right, written: [wl, wr] };
+      else if (sums.contains(right, left)) found = { equal: s.claim, whole: right, part: left, written: [wr, wl] };
     }
     if (!found) throw new Error("absurd: nothing shown in this case makes a whole equal to its part");
     this.steps.push({ kind: "absurd", ...found, objects: [found.whole, found.part], justification: j });
@@ -1487,6 +1567,17 @@ class ProofBuilder {
       return { kind: "coincide", points: l.map((p, i) => [p, image[i]!] as [string, string]) };
     }
 
+    // "And the triangle DBC will be equal to the triangle ACB": the triangles I.4 has just compared.
+    if (j.ref === "I.4" && this.find(eq.left)?.kind === "triangle") {
+      const set = (id: string) => {
+        const t = this.find(id);
+        return t?.kind === "triangle" ? [...t.vertices].sort().join() : id;
+      };
+      const pair = [set(eq.left), set(eq.right)].sort().join("|");
+      const g = [...this.steps].reverse().find((s) => s.kind === "claim" && s.grounds?.kind === "triangles" && s.grounds.triangles.map((t) => [...t].sort().join()).sort().join("|") === pair);
+      if (g?.kind !== "claim" || g.grounds?.kind !== "triangles") throw new Error(`${claimed}: I.4 has not compared the triangles ${written[0]} and ${written[1]}`);
+      return g.grounds;
+    }
     if (j.ref === "I.8" || j.ref === "I.4") return this.triangles(eq, j.ref, written, facts);
     return undefined;
   }
@@ -1641,6 +1732,16 @@ class ProofBuilder {
     /** Whether a part angle lies inside a whole one, at its vertex, and is less. */
     const contains = (whole: string, part: string): boolean => {
       const [w, p] = [scene.get(whole), scene.get(part)];
+      // A triangle inside another, not the same (I.6's DBC in ACB).
+      if (w?.kind === "triangle" && p?.kind === "triangle") {
+        const inside = (q: Vec) => {
+          const s = [0, 1, 2].map((i) => cross(w.pts[i], w.pts[(i + 1) % 3], q));
+          const tol = 1e-6 * Math.max(...s.map(Math.abs), 1);
+          return s.every((x) => x >= -tol) || s.every((x) => x <= tol);
+        };
+        const same = p.pts.every((q) => w.pts.some((r) => dist(q, r) < 1e-6));
+        return !same && p.pts.every(inside);
+      }
       if (w?.kind !== "angle" || p?.kind !== "angle" || dist(w.v, p.v) > 1e-6 || sameAngle(w, p)) return false;
       const dir = (x: Vec) => Math.atan2(x.y - w.v.y, x.x - w.v.x);
       const turn = (t: number) => Math.atan2(Math.sin(t), Math.cos(t));
@@ -1735,6 +1836,16 @@ class ProofBuilder {
       const sums = this.sums();
       if (!this.unequals().some((u) => sums.equal(u.greater, g) && sums.equal(u.less, l))) throw new Error(`${said}: it is not shown`);
       conclusion = { kind: "unequal", claim: { kind: "greater", greater: g, less: l, ...(what.said ? { said: what.said } : {}) }, written: [what.greater, what.less] };
+    } else if (!(what instanceof TriangleSpec || what instanceof SegmentSpec || what instanceof AngleSpec) && what.kind === "eq" && what.left.length === 2) {
+      // "AB is not unequal to AC; it is therefore equal to it" (I.6): one greater than the other supposed, and found absurd.
+      const said = `concludes ${what.left} = ${what.right}`;
+      const [x, y] = [what.left, what.right].map((n) => this.segmentByName(n).id);
+      const refuted = casesOf({ steps: this.steps }).some(({ from, to }) => {
+        const s = this.steps[from];
+        return this.steps[to]?.kind === "absurd" && s.kind === "suppose" && s.cases.some((c) => c.kind === "greater" && [c.greater, c.less].sort().join() === [x, y].sort().join());
+      });
+      if (!refuted) throw new Error(`${said}: neither is shown not greater than the other`);
+      conclusion = { kind: "equalSides", sides: [x, y], written: [what.left, what.right] };
     } else if (!(what instanceof TriangleSpec || what instanceof SegmentSpec || what instanceof AngleSpec) && what.kind === "eq") {
       // "The angles CBA, ABD are equal to two right angles" (I.13).
       const said = `concludes ${what.left} = ${what.right}`;

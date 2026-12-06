@@ -54,7 +54,7 @@ const adjacentRights = (k: Kit) => {
 const refutationIndex = (step: Refute, k: Kit) => k.model.steps.filter((s) => s.kind === "refute").indexOf(step);
 
 /** A theorem shows something about what it is given; a problem builds something. */
-export const isTheorem = (model: ProofModel): boolean => ["congruent", "equalAngles", "angleSum", "unequal", "straight"].includes(model.conclusion.kind);
+export const isTheorem = (model: ProofModel): boolean => ["congruent", "equalAngles", "angleSum", "unequal", "straight", "equalSides"].includes(model.conclusion.kind);
 
 /**
  * The triangle moved, and the one it is moved onto, by their names (ABC, even when B goes first),
@@ -298,6 +298,7 @@ const HEATH: Record<string, string> = {
   "I.18": "In any triangle the greater side subtends the greater angle.",
   "I.19": "In any triangle the greater angle is subtended by the greater side.",
   "I.20": "In any triangle two sides taken together in any manner are greater than the remaining one.",
+  "I.6": "If in a triangle two angles be equal to one another, the sides which subtend the equal angles will also be equal to one another.",
   "I.14":
     "If with any straight line, and at a point on it, two straight lines not lying on the same side make the " +
     "adjacent angles equal to two right angles, the two straight lines will be in a straight line with one another.",
@@ -330,6 +331,7 @@ export const euclid: Wording = {
       angleSum: "If a straight line set up on a straight line make angles, they are equal to two right angles.",
       unequal: "One thing is greater than another.",
       straight: "Two straight lines are in a straight line with one another.",
+      equalSides: "Two sides are equal.",
     }[model.conclusion.kind],
   close: (model) => (isTheorem(model) ? "Q.E.D." : "Q.E.F."),
   angle: (id, k) => [k.t("the angle "), k.ref(id, nameOf(id, k))],
@@ -353,6 +355,14 @@ export const euclid: Wording = {
     }
     // "Let ABC be an isosceles triangle having the side AB equal to the side AC."
     const conditions = k.model.steps[0].kind === "given" ? k.model.steps[0].conditions : undefined;
+    // "Let ABC be a triangle having the angle ABC equal to the angle ACB."
+    if (conditions?.length === 1 && objects.length === 1 && objects[0].kind === "triangle" && k.model.objects.find((o) => o.id === conditions[0].left)?.kind === "angle") {
+      const [l, r] = writtenOf(k, 0) ?? [conditions[0].left, conditions[0].right];
+      return [
+        k.t("Let "), k.ref(objects[0].id), k.t(" be a triangle having "), ...k.magnitude(conditions[0].left, l), { text: " equal to ", eq: [conditions[0].left, conditions[0].right] },
+        ...k.magnitude(conditions[0].right, r), k.t("."),
+      ];
+    }
     if (conditions?.length === 1 && objects.length === 1 && objects[0].kind === "triangle") {
       const [l, r] = writtenOf(k, 0) ?? [conditions[0].left, conditions[0].right];
       return [
@@ -460,7 +470,7 @@ export const euclid: Wording = {
     // "Let AE be cut off from AC equal to AD."
     const cut = cutBy(step);
     if (cut) {
-      return [k.t("Let "), k.ref(cut.segment), k.t(" be cut off from "), k.ref(cut.from, step.written?.[cut.from]), k.t(" equal to "), k.ref(cut.equalTo), k.t(".")];
+      return [k.t("Let "), k.ref(cut.segment), k.t(" be cut off from "), k.ref(cut.from, step.written?.[cut.from]), k.t(" equal to "), k.ref(cut.equalTo, step.written?.[cut.equalTo]), k.t(".")];
     }
     // "Let the angle ACB be bisected by the straight line CD."
     const bisect = bisectedBy(step, k);
@@ -603,8 +613,17 @@ export const euclid: Wording = {
       const [mine, theirs] = step.written[0];
       return [k.t("For, if possible, let "), k.ref(seg(k, mine), mine), k.t(" not be in a straight line with "), k.ref(seg(k, theirs), theirs), k.t(".")];
     }
-    // "For, if not, AC is either equal to AB or less."
     const cases = step.cases as (Equality | Unequal)[];
+    // "For, if AB is unequal to AC, one of them is greater. Let AB be greater."
+    if (step.relaxes && cases.length === 1 && cases[0].kind === "greater") {
+      const [x, y] = termsOf(cases[0]);
+      const [wx, wy] = step.written[0];
+      return [
+        k.t("For, if "), ...k.magnitude(x, wx), { text: " is unequal to ", eq: [x, y] }, ...k.magnitude(y, wy), k.t(", one of them is greater. Let "),
+        ...k.magnitude(x, wx), k.t(" be greater."),
+      ];
+    }
+    // "For, if not, AC is either equal to AB or less."
     const [subject, first] = [termsOf(cases[0])[0], step.written[0]];
     const ways = cases.map((c, i): Run[] => {
       const [x, y] = termsOf(c);
@@ -622,8 +641,8 @@ export const euclid: Wording = {
   absurd(step, k) {
     // "Thus the angle ABE, the less, is equal to the angle ABD, the greater: which is impossible."
     return [
-      k.t("Thus "), ...euclid.angle(step.part, k), k.t(", the less, "), { text: "is equal to", eq: [step.part, step.whole] }, k.t(" "),
-      ...euclid.angle(step.whole, k), k.t(", the greater: which is impossible."),
+      k.t("Thus "), ...k.magnitude(step.part, step.written[1]), k.t(", the less, "), { text: "is equal to", eq: [step.part, step.whole] }, k.t(" "),
+      ...k.magnitude(step.whole, step.written[0]), k.t(", the greater: which is impossible."),
     ];
   },
   refute(step, k) {
@@ -646,6 +665,11 @@ export const euclid: Wording = {
     switch (c.kind) {
       case "unequal":
         return [k.t("Therefore "), ...unequal(c.claim, k, true, c.written), k.t(".")];
+      // "Therefore AB is not unequal to AC; it is therefore equal to it."
+      case "equalSides": {
+        const [x, y] = c.sides;
+        return [k.t("Therefore "), k.ref(x, c.written[0]), { text: " is not unequal to ", eq: [x, y] }, k.ref(y, c.written[1]), k.t("; it is therefore equal to it.")];
+      }
       // "Therefore CB is in a straight line with BD."
       case "straight": {
         const [a, b, d] = c.points;
@@ -731,6 +755,7 @@ const MODERN: Record<string, string> = {
   "I.18": "In a triangle, the longer side faces the wider angle.",
   "I.19": "In a triangle, the wider angle faces the longer side.",
   "I.20": "Any two sides of a triangle add up to more than the third.",
+  "I.6": "In a triangle with two equal angles, the sides opposite them are equal.",
   "I.14": "Two lines from a point, on either side of a third, making 180° with it, form one straight line.",
 };
 
@@ -751,6 +776,7 @@ export const modern: Wording = {
       angleSum: "A line standing on a straight line makes two angles that add up to 180°.",
       unequal: "One thing is greater than another.",
       straight: "Two lines continue one another in a straight line.",
+      equalSides: "Two sides are equal.",
     }[model.conclusion.kind],
   close: () => "∎",
   angle: (id, k) => [k.ref(id, ANGLE + nameOf(id, k))],
@@ -847,7 +873,7 @@ export const modern: Wording = {
     }
     // "Mark AE on AC equal to AD."
     const cut = cutBy(step);
-    if (cut) return [k.t("Mark "), k.ref(cut.segment), k.t(" on "), k.ref(cut.from, step.written?.[cut.from]), k.t(" equal to "), k.ref(cut.equalTo), k.t(".")];
+    if (cut) return [k.t("Mark "), k.ref(cut.segment), k.t(" on "), k.ref(cut.from, step.written?.[cut.from]), k.t(" equal to "), k.ref(cut.equalTo, step.written?.[cut.equalTo]), k.t(".")];
     // "Bisect ∠ACB by CD, meeting AB at D."
     const bisect = bisectedBy(step, k);
     // "Let H be the midpoint of EG."
@@ -995,12 +1021,19 @@ export const modern: Wording = {
       const back = [...theirs].reverse().join("");
       return [k.t("Suppose "), k.ref(seg(k, mine), mine), k.t(" does not continue "), k.ref(seg(k, theirs), back), k.t(" in a straight line.")];
     }
+    // "Suppose AB ≠ AC, say AB > AC."
+    if (step.relaxes && step.cases.length === 1 && step.cases[0].kind === "greater") {
+      const c = step.cases[0];
+      const [x, y] = termsOf(c);
+      const [wx, wy] = step.written[0];
+      return [k.t("Suppose "), ...k.magnitude(x, wx), { text: "\u00a0≠\u00a0", eq: [x, y] }, ...k.magnitude(y, wy), k.t(", say "), ...relation(c, step.written[0], k, false), k.t(".")];
+    }
     return [k.t("Suppose not: then "), ...(step.cases as (Equality | Unequal)[]).flatMap((c, i) => [...(i ? [k.t(" or ")] : []), ...relation(c, step.written[i], k, false)]), k.t(".")];
   },
   absurd(step, k) {
     // "But ∠ABE is only part of ∠ABD, so they cannot be equal: impossible."
     return [
-      k.t("But "), ...modern.angle(step.part, k), k.t(" is only part of "), ...modern.angle(step.whole, k),
+      k.t("But "), ...k.magnitude(step.part, step.written[1]), k.t(" is only part of "), ...k.magnitude(step.whole, step.written[0]),
       { text: ", so they cannot be equal", eq: [step.part, step.whole] }, k.t(": the supposition is impossible."),
     ];
   },
@@ -1020,6 +1053,9 @@ export const modern: Wording = {
     switch (c.kind) {
       case "unequal":
         return [k.t("Hence "), ...unequal(c.claim, k, false, c.written), k.t(".")];
+      // "Hence AB = AC."
+      case "equalSides":
+        return [k.t("Hence "), k.ref(c.sides[0], c.written[0]), { text: "\u00a0=\u00a0", eq: c.sides }, k.ref(c.sides[1], c.written[1]), k.t(".")];
       // "Hence CB and BD make one straight line."
       case "straight": {
         const [a, b, d] = c.points;

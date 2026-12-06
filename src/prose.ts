@@ -62,6 +62,8 @@ function write(model: ProofModel, wording: Wording): { steps: ProseStep[]; concl
     // Angles, and lines taken together (BA for the side AB), named as written.
     partsOf(id).forEach((p, j) => names[j] && (names[j].length === 3 ? byId.get(p)?.kind === "angle" : id.includes(SUM)) && as.set(p, names[j]));
     const here: Kit = { ...kit, as };
+    // A triangle as a whole: "the triangle ACB", as written.
+    if (byId.get(id)?.kind === "triangle") return [{ text: wording.id === "euclid" ? "the triangle " : "triangle " }, ref(id, label?.replace(/^△/, ""))];
     return id.includes(SUM) || id === RIGHT ? wording.sum(partsOf(id), here) : byId.get(id)?.kind === "angle" ? wording.angle(id, here) : [ref(id, label)];
   };
   // Non-breaking spaces keep an equality on one line.

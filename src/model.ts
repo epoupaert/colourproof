@@ -82,6 +82,17 @@ export interface ApexPoint extends Base {
   lengths: [[string, string], [string, string]];
   left: boolean;
 }
+/**
+ * A given point held by equal angles at the ends of a known line (I.6's A: ABC = ACB): where a
+ * line from each end, turned off the base by its angle, meets the other. The angles are signed,
+ * at base[0] from base[0] → base[1], at base[1] mirrored, so equal angles make them equal. Held,
+ * they are one angle the reader turns; supposed otherwise (I.6: AB greater than AC), two.
+ */
+export interface RaisedPoint extends Base {
+  kind: "raised";
+  base: [string, string];
+  angles: [number, number];
+}
 /** A triangle moved onto another (I.4): its vertices, and where they go, in order. */
 export interface Superposition extends Base {
   kind: "superposition";
@@ -165,6 +176,7 @@ export type GeoObject =
   | AcrossPoint
   | PolarPoint
   | ApexPoint
+  | RaisedPoint
   | MeetPoint
   | Segment
   | Extension
@@ -178,11 +190,23 @@ export type GeoObject =
 
 /** Objects that are points in the figure. */
 export const isPoint = (o: GeoObject): boolean =>
-  o.kind === "point" || o.kind === "along" || o.kind === "across" || o.kind === "polar" || o.kind === "apex" || o.kind === "meet" || o.kind === "end" || o.kind === "result";
+  o.kind === "point" ||
+  o.kind === "along" ||
+  o.kind === "across" ||
+  o.kind === "polar" ||
+  o.kind === "apex" ||
+  o.kind === "raised" ||
+  o.kind === "meet" ||
+  o.kind === "end" ||
+  o.kind === "result";
 
 /** Points the reader can move: the given ones, those taken anywhere on a line, and those turned freely. */
 export const isFree = (o: GeoObject): boolean =>
-  o.kind === "point" || o.kind === "along" || o.kind === "across" || (o.kind === "polar" && o.direction.kind === "free");
+  o.kind === "point" ||
+  o.kind === "along" ||
+  o.kind === "across" ||
+  (o.kind === "polar" && o.direction.kind === "free") ||
+  (o.kind === "raised" && o.angles[0] === o.angles[1]);
 
 /** An object a called proposition builds inside (I.2's circle γ inside I.3), as the figure draws it. */
 export type Internal = GeoObject & {
@@ -210,6 +234,7 @@ export function callInternals(model: Pick<ProofModel, "objects" | "steps">): Int
         case "across":
         case "polar":
         case "apex":
+        case "raised":
         case "result":
           return [{ ...base, kind: "result", call: "", of: o.id }];
         case "meet":
@@ -557,7 +582,15 @@ export interface Unequality {
   written?: [string, string];
 }
 
-export type Conclusion = Equilateral | PlacedEqual | CutOff | BisectedAngle | BisectedLine | Congruent | EqualAngles | Perpendicular | AngleSum | Unequality | Straight;
+/** "AB is equal to AC" (I.6): two sides shown equal, by ruling out that either is greater. */
+export interface EqualSides {
+  kind: "equalSides";
+  sides: [string, string];
+  /** How the author wrote them. */
+  written: [string, string];
+}
+
+export type Conclusion = EqualSides | Equilateral | PlacedEqual | CutOff | BisectedAngle | BisectedLine | Congruent | EqualAngles | Perpendicular | AngleSum | Unequality | Straight;
 
 /**
  * A hypothesis on the givens: one line greater than another (I.3: AB the greater, CF the less), or
@@ -642,7 +675,16 @@ export type Step =
    * "The less to the greater: which is impossible" (C.N. 5): an equality shown inside the case,
    * between a whole and its part. The case ends here.
    */
-  | { kind: "absurd"; equal: Equality; whole: string; part: string; objects: string[]; justification: Justification }
+  | {
+      kind: "absurd";
+      equal: Equality;
+      whole: string;
+      part: string;
+      /** The whole and the part as the claim wrote them. */
+      written: [string, string];
+      objects: string[];
+      justification: Justification;
+    }
   /**
    * "Now AC is not equal to AB; for then the angle ABC would also have been equal to the angle
    * ACB; but it is not": a case ruled out, what the reason would then give (`would`, its angles
@@ -735,6 +777,7 @@ export function conclusionSegments(model: ProofModel): string[] {
   if (c.kind === "bisectedLine") return [c.segment, ...c.halves];
   if (c.kind === "congruent") return c.base;
   if (c.kind === "equalAngles" || c.kind === "angleSum" || c.kind === "unequal" || c.kind === "straight") return [];
+  if (c.kind === "equalSides") return [...c.sides];
   if (c.kind === "perpendicular") return [c.line];
   const [a, b, v] = c.vertices;
   return [segmentBetween(a, b), segmentBetween(b, v), segmentBetween(v, a)].filter((x): x is string => !!x);
@@ -844,6 +887,23 @@ export function evaluate(
         const from = pt(o.from);
         const { x: s, y: d } = free[o.id] ?? { x: o.s, y: o.d };
         scene.set(o.id, l?.kind === "segment" && from ? { kind: "point", p: acrossAt(l.a, l.b, from, s, d) } : null);
+        break;
+      }
+      case "raised": {
+        const [b0, b1] = o.base.map(pt);
+        // Held by one angle, the reader turns it (stored in x); supposed otherwise, two set angles.
+        const [a0, a1] = o.angles[0] === o.angles[1] ? [free[o.id]?.x ?? o.angles[0], free[o.id]?.x ?? o.angles[1]] : o.angles;
+        if (!b0 || !b1) {
+          scene.set(o.id, null);
+          break;
+        }
+        const d = Math.atan2(b1.y - b0.y, b1.x - b0.x);
+        const u = { x: Math.cos(d + a0), y: Math.sin(d + a0) };
+        const w = { x: Math.cos(d + Math.PI - a1), y: Math.sin(d + Math.PI - a1) };
+        // b0 + s·u = b1 + r·w
+        const den = u.x * w.y - u.y * w.x;
+        const s = Math.abs(den) < 1e-12 ? -1 : ((b1.x - b0.x) * w.y - (b1.y - b0.y) * w.x) / den;
+        scene.set(o.id, s > 0 ? { kind: "point", p: add(b0, scale(u, s)) } : null);
         break;
       }
       case "apex": {
@@ -978,6 +1038,17 @@ export function placeAcross(o: AcrossPoint, scene: Scene, p: Vec): Vec {
   const side = cross(l.a, l.b, from.p) < 0 ? -1 : 1;
   const rel = sub(p, l.a);
   return { x: (rel.x * u.x + rel.y * u.y) / len, y: Math.max((-side * (rel.x * n.x + rel.y * n.y)) / len, 0.04) };
+}
+
+/** Where a point held by equal base angles goes when dragged to p: the angle at base[0], as `evaluate` reads it (in x). */
+export function placeRaised(o: RaisedPoint, scene: Scene, p: Vec): Vec {
+  const [b0, b1] = o.base.map((id) => scene.get(id));
+  if (b0?.kind !== "point" || b1?.kind !== "point") return { x: o.angles[0], y: 0 };
+  const t = Math.atan2(p.y - b0.p.y, p.x - b0.p.x) - Math.atan2(b1.p.y - b0.p.y, b1.p.x - b0.p.x);
+  const a = Math.atan2(Math.sin(t), Math.cos(t));
+  // Kept on its side of the base, short of a right angle (the two lines must meet).
+  const side = Math.sign(o.angles[0]) || 1;
+  return { x: side * Math.min(Math.max(Math.abs(a) * (Math.sign(a) === side ? 1 : 0), 0.05), Math.PI / 2 - 0.05), y: 0 };
 }
 
 /** Where a point turned about its centre goes when dragged to p: its direction, as `evaluate` reads it (in x). */

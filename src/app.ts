@@ -2,7 +2,7 @@ import "./style.css";
 import { PROOFS } from "../proofs";
 import { createFigure, frameFor, HOME, sameCamera, tones, VIEW, type Box, type Camera, type Tone, type View } from "./figure";
 import { dist, type Vec } from "./geometry";
-import { ANGLE, casesOf, conclusionSegments, evaluate, holds, partsOf, RIGHT, isFree, placeAcross, placeAlong, placePolar, supposedAt, type GeoObject, type ProofModel, type Scene } from "./model";
+import { ANGLE, casesOf, conclusionSegments, evaluate, holds, partsOf, RIGHT, isFree, placeAcross, placeAlong, placePolar, placeRaised, supposedAt, type GeoObject, type ProofModel, type Scene } from "./model";
 import { register } from "./registry";
 import { optimise } from "./layout";
 import { dragHint, eyebrow, prose, type ProseStep, type Reused, type Run } from "./prose";
@@ -415,6 +415,7 @@ function mount(model: ProofModel, kept?: Kept): Mounted {
     const o = model.objects.find((x) => x.id === id);
     if (o?.kind === "along") return placeAlong(o, evaluate(model, state.free), p);
     if (o?.kind === "polar") return placePolar(o, evaluate(model, state.free), p);
+    if (o?.kind === "raised") return placeRaised(o, evaluate(model, state.free), p);
     if (o?.kind === "across") return placeAcross(o, evaluate(model, state.free), p);
     return p;
   };
@@ -857,7 +858,12 @@ function mount(model: ProofModel, kept?: Kept): Mounted {
       return pa?.kind === "point" && pb?.kind === "point" && dist(pa.p, pb.p) < 10;
     });
     if (seg) return { why: `${seg.ends[0]} sits on ${seg.ends[1]}, so there is no line ${seg.id} to build on. Drag them apart.`, reach: 0 };
-    const broken = hypotheses.find(({ h }) => !holds(h, scene));
+    // What a proposition needs inside a case supposed (I.6's I.3: AB the greater) holds on the figure as supposed.
+    const at = (step: number) => {
+      const supposing = supposedAt(model, step);
+      return supposing ? evaluate(model, state.free, undefined, supposing) : scene;
+    };
+    const broken = hypotheses.find(({ h, at: step }) => !holds(h, at(step)));
     if (!broken) return null;
     const [g, l] = [broken.label(broken.h.greater), broken.label(broken.h.less)];
     const who = broken.by ? `${broken.by}, used here,` : "the proof";
