@@ -126,9 +126,11 @@ function capabilitiesOf(proof: ProofModel): Capabilities {
     return given.some((e) => e.includes(from) && e.includes(to)) ? [{ point: id, side: { line: [from, to] as [string, string] } }] : [];
   });
   const own = proof.steps[0].kind === "given" ? (proof.steps[0].hypotheses ?? []) : [];
-  const called = proof.steps.flatMap((s) => {
+  const called = proof.steps.flatMap((s, at) => {
     if (s.kind !== "apply") return [];
-    const n = (id: string) => s.renaming[id] ?? id;
+    // Names inside the call's own calls ("I.9/AD" in I.10) are inside this call too: "I.10/I.9/AD".
+    const call = proof.objects.find((o) => o.kind === "call" && o.introducedAt === at)?.id;
+    const n = (id: string) => s.renaming[id] ?? (call ? `${call}/${id}` : id);
     return register(s.proof).capabilities.requires.map((r): Greater => ({ kind: "greater", greater: n(r.greater), less: n(r.less) }));
   });
   return { takes, inputs, gives, facts, open, requires: [...own, ...called] };

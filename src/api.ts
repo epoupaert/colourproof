@@ -811,7 +811,8 @@ class ProofBuilder {
     // What it requires must hold here, on the figure as placed (I.9: AD shorter than AC, for I.3).
     const scene = evaluate({ objects: this.objects });
     for (const r of cap.requires) {
-      const [g, l] = [renaming[r.greater] ?? r.greater, renaming[r.less] ?? r.less];
+      // What it requires of a call of its own (I.10's of I.9) is named inside that call here.
+      const [g, l] = [renaming[r.greater] ?? n(r.greater), renaming[r.less] ?? n(r.less)];
       if (!holds({ kind: "greater", greater: g, less: l }, scene)) throw new Error(`by(${proof.id}): it needs ${g} greater than ${l}, which the figure as placed does not have`);
     }
     return this;

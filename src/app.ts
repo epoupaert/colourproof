@@ -822,12 +822,16 @@ function mount(model: ProofModel, kept?: Kept): Mounted {
     ...(model.steps[0].kind === "given" ? (model.steps[0].hypotheses ?? []) : []).map((h) => ({ h, by: null as string | null, at: 0, label: (id: string) => id })),
     ...model.steps.flatMap((s, at) => {
       if (s.kind !== "apply") return [];
-      const n = (id: string) => s.renaming[id] ?? id;
+      // Names inside the call's own calls ("I.9/AD" in I.10) are inside this call too.
+      const call = model.objects.find((o) => o.kind === "call" && o.introducedAt === at)?.id;
+      const n = (id: string) => s.renaming[id] ?? (call ? `${call}/${id}` : id);
+      // Named as the reader sees them, or by their own letters when deeper inside.
+      const name = (theirs: string) => s.names[theirs] ?? theirs.split("/").at(-1)!;
       return register(s.proof).capabilities.requires.map((r) => ({
         h: { kind: "greater" as const, greater: n(r.greater), less: n(r.less) },
         by: s.proof.id,
         at,
-        label: (id: string) => (id === n(r.greater) ? (s.names[r.greater] ?? id) : (s.names[r.less] ?? id)),
+        label: (id: string) => (id === n(r.greater) ? name(r.greater) : name(r.less)),
       }));
     }),
   ];
