@@ -599,3 +599,47 @@ hypothesis.
 - *DEF* is always oriented like *ABC*; a mirror image would need the triangle turned over.
 - I.4 is cited by I.10 for its statement, not drawn over it as a sheet.
 - The layout is still written by hand; the optimiser is the next candidate.
+
+# Learnings from the layout optimiser, parked, and a name: Colourproof
+
+This round tried to generate each figure instead of writing its layout by hand, then put that
+work aside. It also gave the app its name and icon.
+
+## What changed
+
+- **A layout optimiser** (`src/layout.ts`) scores a figure on three levels, far apart in weight:
+  hard (every object exists, every hypothesis holds), misleading (lengths almost equal, angles
+  almost special, three points almost in line, a point almost on a line or circle, near
+  tangencies, glancing crossings), and aesthetics (sharp angles, crowded points, stubs, lengths
+  of different orders, a given figure small or off-centre, the frame unfilled). It searches only
+  the free objects, at frame scale, seeded by the proof id so the result is the same every time.
+  Relations true by construction are exact and cost nothing.
+- **Opt-in preview:** `?auto` in the URL uses the optimised layout. The hand layouts stay the
+  default. The optimiser is parked; see below.
+- **The app is Colourproof.** Byrne's red, blue and yellow with black are Mondrian's colours too.
+  The icon is a circle cut into coloured blocks, in the header and as the favicon.
+
+## What this taught us
+
+- **The eye is looser than any tolerance.** Each fix exposed the next false hint: *A*, *B*, *C*
+  looked in line at the statement, where nothing joins them yet; once that was caught, the search
+  put *A* almost on *BC*; then *AB* at 124 looked equal to *BC* at 106. Near-alignment had to
+  cover every triple of points, joined or not, and up to 30° from straight; "almost equal" had to
+  reach about 28%.
+- **Terms compete.** Widening one tolerance pushes the cost elsewhere: I.9's score doubled when
+  equal-looking lengths widened, because *AB*, *AC* and *AF* cannot all be kept apart.
+- **Tuning by complaint does not converge fast.** Every round needed a person looking at the
+  figure. Hand layouts, checked by the same scorer, may be the better use of it.
+- **Scale matters for a scorer.** Produced lines overshoot by a fixed length, so searching in unit
+  coordinates made the overshoot dominate; the search runs at frame scale.
+- **Fit the frame to the proof's own objects,** not to whole circles of the proofs it calls, or
+  the given figure shrinks to a speck.
+- **A name in the reader's words.** Byrne's colours carry the page; "Colourproof" says so, with a
+  printer's double meaning, and keeps "proof" without sounding like school.
+
+## Still rough
+
+- The optimiser is parked: it is slow for live use (up to half a second a proof), I.9 still
+  scores high, and I.10 is fixed up to similarity so it has nothing to choose.
+- `.layout()` is still required in every proof file.
+- The scorer could check hand layouts in tests, but does not yet.
