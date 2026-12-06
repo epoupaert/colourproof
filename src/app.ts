@@ -530,7 +530,7 @@ function mount(model: ProofModel, kept?: Kept): Mounted {
   // ---- Header ----------------------------------------------------------------
 
   const [, number] = model.id.split(".");
-  document.title = `Euclid ${model.id} — a proof you can see and touch`;
+  document.title = `Euclid ${model.id} — Colourproof`;
   el("crumb-current").textContent = `Proposition ${number}`;
   el("hint").textContent = dragHint(model);
   el("proof-eyebrow").textContent = eyebrow(model);
