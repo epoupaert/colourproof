@@ -108,6 +108,9 @@ function mentionOf(node: HTMLElement, ids: string[]) {
   return node;
 }
 
+/** Signs a screen reader may skip or misread, in words. */
+const SPOKEN: Record<string, string> = { "=": "equals", ">": "is greater than", "<": "is less than", "≠": "is not equal to" };
+
 function runsTo(parent: HTMLElement, runs: Run[]) {
   for (const r of runs) {
     if ("text" in r) {
@@ -115,8 +118,14 @@ function runsTo(parent: HTMLElement, runs: Run[]) {
       else {
         // Pointing at it shows both sides: sums by their angles. The sign is "=", "<", or words ("is greater than").
         const said = r.text.replace(/^\u00a0|\u00a0$/g, "");
-        const sign = mentionOf(h("span", "mention mention-eq", said), r.eq.flatMap(partsOf).filter((p) => p !== RIGHT));
-        sign.setAttribute("aria-label", `${r.eq[0]} ${said === "=" ? "equals" : said} ${r.eq[1]}`);
+        const sign = mentionOf(h("span", "mention mention-eq"), r.eq.flatMap(partsOf).filter((p) => p !== RIGHT));
+        // Read as words between the two names around it, which are read already: "AC is greater than AB".
+        const spoken = SPOKEN[said];
+        if (spoken) {
+          const mark = h("span", "", said);
+          mark.setAttribute("aria-hidden", "true");
+          sign.append(mark, h("span", "sr-only", spoken));
+        } else sign.append(said);
         parent.append(r.text.startsWith("\u00a0") ? "\u00a0" : "", sign, r.text.endsWith("\u00a0") ? "\u00a0" : "");
       }
     } else parent.append(mentionOf(h("i", `mention text-${r.tone}`, r.label ?? r.ref), [r.ref]));
@@ -285,8 +294,10 @@ function stepList(steps: ProseStep[], conclusionRuns: Run[], close: string, list
   const conclusion = h("button", "conclusion");
   conclusion.type = "button";
   conclusion.dataset.stop = String(steps.length);
-  runsTo(conclusion, conclusionRuns);
-  conclusion.append(" ", h("span", "qef", close));
+  // Its words in one span, as a step's are, so the names in it are read as part of it.
+  const said = h("span", "conclusion-text");
+  runsTo(said, conclusionRuns);
+  conclusion.append(said, " ", h("span", "qef", close));
   conclusion.addEventListener("click", () => ops.go(steps.length));
   conclusion.addEventListener("focus", () => ops.hover(steps.length));
   conclusion.addEventListener("blur", () => ops.hover(null));

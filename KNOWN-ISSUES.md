@@ -1,0 +1,55 @@
+# Known issues — after I.1 to I.20
+
+Rough edges seen while building Book I up to I.20 and still open on 2026-12-06.
+Fix order: accessibility (10, 11), then names as written (3, 4), then conclusion colours (7).
+Strike an item when it is fixed, with the commit.
+
+## Proofs that cover one case only
+
+1. **Only the case Heath writes out.**
+   - I.16: only the angle at A; Heath says the angle at B follows "similarly".
+   - I.17, I.20: one pair of angles or sides out of three.
+   - I.6: rules out AB > AC, not AC > AB.
+   - I.7: only D outside the triangle; Heath's note gives other positions.
+   - I.14: "nor any other line than BD" is not written.
+
+   Faithful to the text, but a reader who drags the figure cannot see the other cases.
+2. **I.5 proves only the base angles.** Its second half, the angles under the base, is not concluded.
+   Nothing cites it yet.
+
+## Names that differ from Heath
+
+3. **Triangle sides under their stored name** inside a step's reasons: "Since CA = AD" (I.20),
+   "BD = CA" (I.6), "CB = BD" (I.7), "AB = CA" (I.5). Heath writes AC, DA, DB.
+   Givens, I.3 calls and conclusions already use the names as written.
+4. **I.15's conclusion reads ∠CEA** where the proof writes AEC. Inequality conclusions keep the
+   written names; equal-angle conclusions do not.
+5. **Wording drift.**
+   - I.14's I.13 step says "the straight line CE"; Heath has "CBE".
+   - Every absurdity ends "which is impossible"; Heath's I.6 says "absurd".
+   - In the modern wording the triangle "DCB" (I.20) is plain text, so pointing at it lights nothing.
+
+## Figure
+
+6. **I.13's vertex B is crowded:** five wedges, the right-angle mark hard to read. Painting wider
+   wedges underneath helped, did not solve it.
+7. **I.6's conclusion lights AB and AC in different colours,** though it shows them equal.
+   Equality colours come from the steps, not the conclusion. Other conclusions not checked.
+8. **I.5's given triangle is grey when dimmed,** not the paper tint used elsewhere.
+9. **A point placed for a case cannot be dragged during the case** (I.14's D, I.6's A, I.7's D).
+   The true points drag, and the false figure follows them.
+
+## Accessibility
+
+10. ~~**Conclusions read "Hence ." to screen readers:** the names inside are lost. Seen in I.5,
+    I.18, I.19; probably every proof.~~ Fixed: the conclusion's words in one span, as a step's are.
+11. ~~**Names spoken twice in step labels,** e.g. "AC CA equals AB AB" (I.19): a mention's label is
+    read along with its text.~~ Fixed: the sign is read as words ("is greater than"), not by ids.
+
+## Unverified or minor
+
+12. **I.14's "equal" angles ABE and ABD share one colour.** May help show the absurdity, or look odd.
+    Open question for the author.
+13. **Dragging inside a case is not re-checked.** In I.14 and I.6 a drag could swap which angle is
+    the whole and which the part, while the prose stays fixed. Only the layout is checked.
+14. **I.8's chip for I.7 opens the reference slip,** not I.7's proof, as before I.7 existed.
