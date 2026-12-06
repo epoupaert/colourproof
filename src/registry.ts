@@ -1,7 +1,7 @@
 // Every proof, once, with what it can do worked out from its model. Another proof reuses one by
 // calling it, not by copying it: its recipe is `evaluate`, run on the caller's points.
 
-import { evaluate, type Equality, type GeoObject, type Greater, type ProofModel, type Scene } from "./model";
+import { evaluate, RIGHT, sumOf, type Equality, type GeoObject, type Greater, type ProofModel, type Scene } from "./model";
 import type { Vec } from "./geometry";
 
 /** What a proof takes, what it gives back, and what it establishes, in its own names. */
@@ -70,13 +70,15 @@ function capabilitiesOf(proof: ProofModel): Capabilities {
   const takes = proof.steps[0].objects.map((id): Capabilities["takes"][number] => {
     const o = byId.get(id)!;
     if (o.kind === "segment") return { kind: "segment", id, ends: o.ends };
-    // A given point on a given line (I.11's C) is a point it takes; no caller binds one yet.
-    if (o.kind === "point" || o.kind === "along") return { kind: "point", id };
+    // A given point on a given line (I.11's C) is a point it takes.
+    // So is where two given lines cut one another (I.15's E), placed by them.
+    if (o.kind === "point" || o.kind === "along" || o.kind === "meet") return { kind: "point", id };
     if (o.kind === "angle") return { kind: "angle", id, vertex: o.vertex, arms: o.arms };
     if (o.kind === "triangle") return { kind: "triangle", id, vertices: o.vertices };
     throw new Error(`${proof.id}: cannot take a ${o.kind}`);
   });
-  const inputs = proof.objects.filter((o) => o.kind === "point").map((o) => o.id);
+  // Its given points, and a given point on a given line (I.11's C), which a caller places.
+  const inputs = proof.objects.filter((o) => o.kind === "point" || (o.kind === "along" && o.introducedAt === 0)).map((o) => o.id);
 
   const c = proof.conclusion;
   let gives: Capabilities["gives"];
@@ -104,6 +106,10 @@ function capabilitiesOf(proof: ProofModel): Capabilities {
     // A theorem: it builds nothing, and establishes the two angles equal.
     gives = { kind: c.kind, points: [], objects: [] };
     facts = [{ kind: "eq", left: c.angles[0], right: c.angles[1] }];
+  } else if (c.kind === "angleSum") {
+    // A theorem: it builds nothing, and establishes the two angles equal to two right angles.
+    gives = { kind: c.kind, points: [], objects: [] };
+    facts = [{ kind: "eq", left: sumOf(c.angles), right: sumOf([RIGHT, RIGHT]) }];
   } else if (c.kind === "perpendicular") {
     // It gives back the end of the line it draws that it was not given (I.11's F, I.12's H).
     const line = byId.get(c.line) as Extract<GeoObject, { kind: "segment" }>;

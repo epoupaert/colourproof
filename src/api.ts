@@ -6,7 +6,14 @@ import type { Perpendicular } from "./model";
 import { register } from "./registry";
 import {
   ANGLE,
+  angleSize,
   displayNames,
+  measure,
+  partsOf,
+  RIGHT,
+  SUM,
+  sumOf,
+  type AngleSum,
   holds,
   type Greater,
   OUTSIDE,
@@ -52,26 +59,35 @@ export class SegmentSpec {
     readonly within?: string,
     readonly midpoint?: string,
     readonly perpendicular?: string,
+    readonly side?: string,
   ) {}
+  private with(o: Partial<Pick<SegmentSpec, "at" | "equalTo" | "within" | "midpoint" | "perpendicular" | "side">>): SegmentSpec {
+    const m = { ...this, ...o };
+    return new SegmentSpec(this.ends, m.at, m.equalTo, m.within, m.midpoint, m.perpendicular, m.side);
+  }
   /** It starts at this point (one of its ends): "at the point A, AL …". */
   from(point: string): SegmentSpec {
-    return new SegmentSpec(this.ends, point, this.equalTo, this.within, this.midpoint, this.perpendicular);
+    return this.with({ at: point });
   }
   /** It is equal to this segment. */
   equals(other: string): SegmentSpec {
-    return new SegmentSpec(this.ends, this.at, other, this.within, this.midpoint, this.perpendicular);
+    return this.with({ equalTo: other });
   }
   /** It lies on this line, from one of its ends: "AE, cut off from AB". */
   on(line: string): SegmentSpec {
-    return new SegmentSpec(this.ends, this.at, this.equalTo, line, this.midpoint, this.perpendicular);
+    return this.with({ within: line });
   }
   /** As a conclusion: it has been cut in half at this point. */
   bisectedAt(point: string): SegmentSpec {
-    return new SegmentSpec(this.ends, this.at, this.equalTo, this.within, point, this.perpendicular);
+    return this.with({ midpoint: point });
   }
-  /** As a conclusion: it stands at right angles on this line (I.11, I.12). */
+  /** It stands at right angles on this line (I.11, I.12). */
   perpendicularTo(line: string): SegmentSpec {
-    return new SegmentSpec(this.ends, this.at, this.equalTo, this.within, this.midpoint, line);
+    return this.with({ perpendicular: line });
+  }
+  /** Drawn on the side of the line where this point is (I.13's BE, on A's side of CD). */
+  toward(point: string): SegmentSpec {
+    return this.with({ side: point });
   }
 }
 
@@ -222,9 +238,9 @@ export const Post = { 1: "Post. 1", 2: "Post. 2", 3: "Post. 3" } as const satisf
 /** Euclid's definitions. */
 export const Def = { 10: "Def. 10", 15: "Def. 15" } as const satisfies Record<number, RefName>;
 /** Euclid's common notions. */
-export const CN = { 1: "C.N. 1", 3: "C.N. 3", 4: "C.N. 4" } as const satisfies Record<number, RefName>;
+export const CN = { 1: "C.N. 1", 2: "C.N. 2", 3: "C.N. 3", 4: "C.N. 4" } as const satisfies Record<number, RefName>;
 /** Propositions cited for what they state (a theorem used in a claim, like I.4 in I.10). */
-export const Prop = { 4: "I.4", 7: "I.7", 8: "I.8" } as const satisfies Record<number, RefName>;
+export const Prop = { 4: "I.4", 7: "I.7", 8: "I.8", 13: "I.13" } as const satisfies Record<number, RefName>;
 
 /** A reference given as a proposition (`by(I1)`): what it constructs is brought in as one step. */
 export type ByProposition = Justification & { proof: ProofModel };
@@ -241,6 +257,10 @@ export const assumed = (reason: AssumptionName): Justification => ({ kind: "unst
 export const atRandom = (): Justification => ({ kind: "atRandom" });
 
 export const eq = (left: string, right: string): Equality => ({ kind: "eq", left, right });
+/** Angles taken together, as one side of an equality: `sum("CBA", "ABE")`. */
+export const sum = (...angles: string[]): string => sumOf(angles);
+/** Two right angles, as one side of an equality (I.13). */
+export const twoRightAngles = sumOf([RIGHT, RIGHT]);
 /** A hypothesis: the first line is greater than the second (I.3: `greater("AB", "CF")`). */
 export const greater = (line: string, than: string): Greater => ({ kind: "greater", greater: line, less: than });
 /** Two adjacent angles, each right (Def. 10): `rightAngles("DCF", "ECF")`. */
@@ -304,16 +324,28 @@ class ProofBuilder {
       this.add({ kind: "point", id: p, introducedAt: at, initial: vec(pos[0], pos[1]) });
     }
     const ids = list.map((s) => {
+      if (s.kind === "point" && s.onObjects.length === 2) {
+        this.crossing(s.name, s.onObjects as [string, string], at);
+        return s.name;
+      }
       if (s.kind === "point" && s.onObjects.length) {
-        if (s.onObjects.length !== 1) throw new Error(`given ${s.name}: a given point lies on one line`);
+        if (s.onObjects.length !== 1) throw new Error(`given ${s.name}: a given point lies on one line, or where two cut one another`);
         if (!this.findSegment(s.onObjects[0])) throw new Error(`given ${s.name}: give the line ${s.onObjects[0]} before the point on it`);
         this.placeOn(s.name, s.onObjects[0], at);
         return s.name;
       }
       if (s.kind === "point") return s.name;
       if (s.kind === "angle") {
-        // "Let the angle BAC be the given rectilineal angle": its vertex, its arms, and the angle.
-        for (const arm of s.arms) if (!this.findSegment(s.vertex + arm)) this.addSegment(new SegmentSpec([s.vertex, arm]), at);
+        // "Let the angle BAC be the given rectilineal angle": its vertex, its arms, and the angle. An
+        // arm may be part of a given line (I.13's BC, of CD).
+        for (const arm of s.arms) {
+          if (this.findSegment(s.vertex + arm)) continue;
+          try {
+            this.lineOrPart(s.vertex + arm, at);
+          } catch {
+            this.addSegment(new SegmentSpec([s.vertex, arm]), at);
+          }
+        }
         return this.addAngle(s.name, at);
       }
       if (s.kind === "triangle") {
@@ -334,7 +366,13 @@ class ProofBuilder {
       if (!this.measuresEqual(h, scene)) throw new Error(`given: ${c.left} = ${c.right} does not hold: no condition places a point to make it so`);
     }
     // Hypotheses, by the lines they compare; they must hold on the figure as placed.
-    const assumed = hypotheses.map((h): Greater => ({ kind: "greater", greater: this.segmentByName(h.greater).id, less: this.segmentByName(h.less).id }));
+    const named = (n: string) => {
+      if (n.length !== 3) return this.segmentByName(n).id;
+      const a = this.findAngle(n);
+      if (!a) throw new Error(`given: the angle ${n} is not given`);
+      return a;
+    };
+    const assumed = hypotheses.map((h): Greater => ({ kind: "greater", greater: named(h.greater), less: named(h.less) }));
     for (const h of assumed) if (!holds(h, scene)) throw new Error(`layout: ${h.greater} is not greater than ${h.less}`);
     const written = conditions.map((c) => [c.left, c.right] as [string, string]);
     this.steps.push({
@@ -345,6 +383,19 @@ class ProofBuilder {
       justification: { kind: "given" },
     });
     return this;
+  }
+
+  /** "Let the straight lines AB, CD cut one another at the point E": where they cross, as placed. */
+  private crossing(name: string, lines: [string, string], at: number): void {
+    const [l1, l2] = lines.map((l) => this.segmentByName(l));
+    this.add({ kind: "meet", id: name, introducedAt: at, on: [l1.id, l2.id], choose: [] });
+    const scene = evaluate({ objects: this.objects });
+    const e = scene.get(name);
+    const within = (l: string) => {
+      const s = scene.get(l);
+      return e?.kind === "point" && s?.kind === "segment" && Math.abs(dist(s.a, e.p) + dist(e.p, s.b) - dist(s.a, s.b)) < 1e-6 * dist(s.a, s.b);
+    };
+    if (!within(l1.id) || !within(l2.id)) throw new Error(`layout: ${lines.join(" and ")} do not cut one another`);
   }
 
   /**
@@ -395,16 +446,8 @@ class ProofBuilder {
 
   /** Whether two lines have one length, or two angles one size, on a figure. */
   private measuresEqual(e: Equality, scene: Scene): boolean {
-    const size = (id: string) => {
-      const sh = scene.get(id);
-      if (sh?.kind === "segment") return dist(sh.a, sh.b);
-      if (sh?.kind === "angle") {
-        const a = Math.atan2(sh.a.y - sh.v.y, sh.a.x - sh.v.x) - Math.atan2(sh.b.y - sh.v.y, sh.b.x - sh.v.x);
-        return Math.abs(Math.atan2(Math.sin(a), Math.cos(a)));
-      }
-      return NaN;
-    };
-    return Math.abs(size(e.left) - size(e.right)) < 1e-6 * Math.max(1, size(e.left));
+    const [l, r] = [e.left, e.right].map((id) => measure(scene.get(id)));
+    return Math.abs(l - r) < 1e-6 * Math.max(1, l);
   }
 
   /**
@@ -620,6 +663,7 @@ class ProofBuilder {
       bisectedLine: "the midpoint of a straight line",
       congruent: "nothing: it proves triangles equal",
       equalAngles: "nothing: it proves angles equal",
+      angleSum: "nothing: it proves angles equal to two right angles",
       perpendicular: "a straight line at right angles to another",
     }[c.kind];
     const fail = (why: string): never => {
@@ -752,7 +796,53 @@ class ProofBuilder {
       return this.call(proof, inputs, { [c.at]: fresh }, {});
     }
 
+    if (c.kind === "perpendicular") {
+      // I.11: `segment("B", "E").perpendicularTo("CD").toward("A")`, from B on CD, E the end it gives back.
+      if (!(spec instanceof SegmentSpec) || !spec.perpendicular) return fail('ask for one, e.g. segment("B", "E").perpendicularTo("CD")');
+      if (!cap.inputs.includes(c.foot)) return fail("only from a point on the line, so far");
+      const name = spec.ends.join("");
+      const foot = spec.ends.find((e) => this.find(e));
+      const fresh = spec.ends.find((e) => e !== foot);
+      if (!foot || !fresh || this.find(fresh)) return fail(`${name} must run from a point on ${spec.perpendicular} to a new point`);
+      const to = this.segmentByName(spec.perpendicular);
+      const scene = evaluate({ objects: this.objects });
+      const [f, a, b] = [foot, ...to.ends].map((x) => scene.get(x));
+      if (f?.kind !== "point" || a?.kind !== "point" || b?.kind !== "point" || Math.abs(dist(a.p, f.p) + dist(f.p, b.p) - dist(a.p, b.p)) > 1e-6 * dist(a.p, b.p)) {
+        fail(`${foot} is not on ${spec.perpendicular}, between its ends`);
+      }
+      const theirs = proof.objects.find((o) => o.id === c.to);
+      if (theirs?.kind !== "segment") return fail("cannot match what it takes yet");
+      const inputs = bound({ [theirs.ends[0]]: to.ends[0], [theirs.ends[1]]: to.ends[1], [c.foot]: foot });
+      // Which side of the line, when it leaves that open (I.11's F, from I.1): here, the side of the point named.
+      let choose: Record<string, Choice[]> | undefined;
+      if (spec.side) {
+        this.expectPoint(spec.side);
+        const open = this.openSide(proof, theirFresh[0]);
+        if (!open) return fail(`it does not leave open which side of ${spec.perpendicular} ${fresh} is on`);
+        choose = { [open.path]: [{ kind: "toward", point: OUTSIDE.repeat(open.depth) + spec.side, from: open.line[0], to: open.line[1] }] };
+      }
+      this.call(proof, inputs, { [theirFresh[0]]: fresh }, { [c.line]: name }, choose);
+      if (evaluate({ objects: this.objects }).get(fresh)?.kind !== "point") fail(`there is no ${name} toward ${spec.side} in the figure as placed`);
+      return this;
+    }
+
     throw new Error(`by(${proof.id}): cannot reuse ${proof.id} yet`);
+  }
+
+  /**
+   * Where a proof leaves open which side of a line a point it gives back is on: a point of its own
+   * (I.1's C), or one given back by a proposition it calls, open there (I.11's F, I.1's C): the
+   * choice's key ("I.1/C"), the line in that proof's names, and how many calls deep it is.
+   */
+  private openSide(proof: ProofModel, point: string): { path: string; line: [string, string]; depth: number } | undefined {
+    const own = register(proof).capabilities.open.find((o) => o.point === point);
+    if (own) return { path: point, line: own.side.line, depth: 1 };
+    const o = proof.objects.find((x) => x.id === point);
+    if (o?.kind !== "result") return undefined;
+    const call = proof.objects.find((x) => x.id === o.call);
+    if (call?.kind !== "call") return undefined;
+    const inner = this.openSide(call.proof, o.of);
+    return inner && { path: `${call.id}/${inner.path}`, line: inner.line, depth: inner.depth + 1 };
   }
 
   /**
@@ -787,7 +877,10 @@ class ProofBuilder {
     for (const o of proof.objects) {
       if (renaming[o.id] || !cap.gives.objects.includes(o.id)) continue;
       if (o.kind === "segment") {
-        const ends: [string, string] = [n(o.ends[0]), n(o.ends[1])];
+        const own: [string, string] = [n(o.ends[0]), n(o.ends[1])];
+        // Named as asked (BE, where I.11 has FC), when that names the same line.
+        const want = named[o.id];
+        const ends: [string, string] = want && [...want].sort().join("") === [...own].sort().join("") ? ([...want] as [string, string]) : own;
         const existing = this.findSegment(ends.join(""));
         // Named there only (I.10's halves): named here, over the line they lie on.
         renaming[o.id] = existing?.id ?? (o.overlay ? this.addOverlay(ends.join(""), at) : this.addSegment(new SegmentSpec(ends), at));
@@ -826,13 +919,21 @@ class ProofBuilder {
     if (claim.kind === "right") return this.right(claim, justification);
     const at = this.steps.length;
     const written: [string, string] = [claim.left, claim.right];
-    // Three letters name an angle (DAF); two, a line.
-    const [left, right] = written.map((n) =>
-      n.length === 3 ? (this.findAngle(n) ?? this.addAngle(n, at)) : (this.findSegment(n)?.id ?? this.addOverlay(n, at)),
-    );
+    // Three letters name an angle (DAF); two, a line; angles taken together, a sum (CBA+ABE).
+    const one = (n: string) => (n.length === 3 ? (this.findAngle(n) ?? this.addAngle(n, at)) : (this.findSegment(n)?.id ?? this.addOverlay(n, at)));
+    const [left, right] = written.map((n) => {
+      if (!n.includes(SUM)) return one(n);
+      return sumOf(
+        partsOf(n).map((p) => {
+          if (p !== RIGHT && p.length !== 3) throw new Error(`claim ${written.join(" = ")}: only angles are taken together, not ${p}`);
+          return p === RIGHT ? p : one(p);
+        }),
+      );
+    });
     const eq: Equality = { kind: "eq", left, right };
     const grounds = this.ground(eq, justification, written);
-    this.steps.push({ kind: "claim", claim: eq, written, ...(grounds ? { grounds } : {}), objects: [left, right], justification });
+    const objects = [...new Set([left, right].flatMap(partsOf).filter((p) => p !== RIGHT))];
+    this.steps.push({ kind: "claim", claim: eq, written, ...(grounds ? { grounds } : {}), objects, justification });
     return this;
   }
 
@@ -842,14 +943,44 @@ class ProofBuilder {
    */
   private right(claim: RightAngles, justification: Justification): this {
     const said = `claim ${claim.angles.join(", ")} right`;
-    if (justification.kind !== "by" || justification.ref !== "Def. 10") throw new Error(`${said}: by(Def[10])`);
-    const [x, y] = claim.angles.map((n) => this.findAngle(n));
-    if (!x || !y) throw new Error(`${said}: show the angles equal first`);
+    const drawn = "proof" in justification ? (justification as ByProposition).proof : undefined;
+    let x: string | undefined, y: string | undefined;
+    let fact: Equality | undefined;
+    if (drawn) {
+      // "Let BE be drawn at right angles to CD [I.11]; therefore the angles CBE, EBD are right."
+      if (drawn.conclusion.kind !== "perpendicular") throw new Error(`${said}: ${drawn.id} does not draw a perpendicular`);
+      const apply = this.steps.find((s): s is Extract<Step, { kind: "apply" }> => s.kind === "apply" && s.proof === drawn);
+      if (!apply) throw new Error(`${said}: nothing is drawn by ${drawn.id} yet`);
+      const n = (id: string) => apply.renaming[id] ?? id;
+      const theirs = drawn.conclusion.angles.map(n) as [string, string];
+      [x, y] = claim.angles.map((a) => this.findAngle(a) ?? this.addAngle(a, this.steps.length));
+      const scene = evaluate({ objects: this.objects });
+      const is = (a: string, b: string) => sameAngle(scene.get(a), scene.get(b));
+      if (!((is(x, theirs[0]) && is(y, theirs[1])) || (is(x, theirs[1]) && is(y, theirs[0])))) {
+        throw new Error(`${said}: these are not the angles ${drawn.id} makes right`);
+      }
+      fact = { kind: "eq", left: theirs[0], right: theirs[1] };
+    } else {
+      if (justification.kind !== "by" || justification.ref !== "Def. 10") throw new Error(`${said}: by(Def[10])`);
+      [x, y] = claim.angles.map((n) => this.findAngle(n));
+      if (!x || !y) throw new Error(`${said}: show the angles equal first`);
+      const scene = evaluate({ objects: this.objects });
+      const facts = this.established();
+      const same = this.sameness(facts, scene);
+      fact = facts.find((f) => (same.equal(f.left, x!, scene) && same.equal(f.right, y!, scene)) || (same.equal(f.left, y!, scene) && same.equal(f.right, x!, scene)));
+      if (!fact) throw new Error(`${said}: the angles ${claim.angles.join(" and ")} are not shown equal`);
+    }
+    const { on } = this.sideBySide(x, y, said);
+    this.steps.push({ kind: "right", angles: [x, y], fact, on, objects: [x, y], justification });
+    return this;
+  }
+
+  /**
+   * Two angles side by side on a straight line: one vertex, one arm in common, and the others
+   * running opposite ways along a drawn line. The arm in common, and that line.
+   */
+  private sideBySide(x: string, y: string, said: string): { common: string; vertex: string; on: string } {
     const scene = evaluate({ objects: this.objects });
-    const facts = this.established();
-    const same = this.sameness(facts, scene);
-    const fact = facts.find((f) => (same.equal(f.left, x, scene) && same.equal(f.right, y, scene)) || (same.equal(f.left, y, scene) && same.equal(f.right, x, scene)));
-    if (!fact) throw new Error(`${said}: the angles ${claim.angles.join(" and ")} are not shown equal`);
     const [l, r] = [x, y].map((id) => this.find(id) as Angle);
     const common = l.arms.find((p) => r.arms.includes(p));
     if (l.vertex !== r.vertex || !common) throw new Error(`${said}: the angles are not adjacent`);
@@ -868,8 +999,7 @@ class ProofBuilder {
       return s?.kind === "segment" && [P, Q].every((m) => Math.abs(cross(s.a, s.b, m)) < 1e-6 * dist(s.a, s.b) ** 2);
     });
     if (!on) throw new Error(`${said}: no line is drawn through ${p} and ${q}`);
-    this.steps.push({ kind: "right", angles: [x, y], fact, on: on.id, objects: [x, y], justification });
-    return this;
+    return { common, vertex: l.vertex, on: on.id };
   }
 
   /** Equalities established so far: earlier claims, and what called propositions conclude. */
@@ -878,6 +1008,13 @@ class ProofBuilder {
     for (const s of this.steps) {
       if (s.kind === "claim") facts.push(s.claim);
       if (s.kind === "given" && s.conditions) facts.push(...s.conditions);
+      // Each right, and the two together two right angles.
+      if (s.kind === "right") {
+        facts.push(
+          { kind: "eq", left: sumOf(s.angles), right: sumOf([RIGHT, RIGHT]) },
+          ...s.angles.map((a): Equality => ({ kind: "eq", left: a, right: RIGHT })),
+        );
+      }
       // What a called proposition establishes, as it declares it, in this proof's names.
       if (s.kind === "apply") {
         const n = (x: string) => s.renaming[x] ?? x;
@@ -908,14 +1045,51 @@ class ProofBuilder {
       throw new Error(`${claimed}: ${written[0]} and ${written[1]} are not radii of one circle`);
     }
 
+    const sums = this.sums();
+
     if (j.ref === "C.N. 1") {
-      const to = (x: string) => facts.flatMap((f) => (f.left === x ? [f.right] : f.right === x ? [f.left] : []));
-      const common = to(eq.left).find((x) => to(eq.right).includes(x));
+      const to = (x: string) => facts.flatMap((f) => (sums.equal(f.left, x) ? [f.right] : sums.equal(f.right, x) ? [f.left] : []));
+      const common = to(eq.left).find((x) => to(eq.right).some((y) => sums.equal(x, y)));
       if (!common) throw new Error(`${claimed}: nothing established is equal to both`);
+      // Right angles said last: "… = ∠CBE + ∠EBD and ∠CBE + ∠EBD = 180°".
+      const rights = partsOf(eq.right).every((p) => p === RIGHT);
       return {
         kind: "equalities",
-        facts: [{ kind: "eq", left: eq.left, right: common }, { kind: "eq", left: eq.right, right: common }],
+        facts: [{ kind: "eq", left: eq.left, right: common }, rights ? { kind: "eq", left: common, right: eq.right } : { kind: "eq", left: eq.right, right: common }],
       };
+    }
+
+    if (j.ref === "C.N. 2") {
+      // "Since CBE = CBA + ABE, let EBD be added to each": what both sides have, added to what is equal.
+      const [l, r] = [partsOf(eq.left), partsOf(eq.right)];
+      const added = sums.common(l, r);
+      const [bl, br] = [sums.minus(l, added)!, sums.minus(r, added)!];
+      if (!added.length || !bl.length || !br.length) throw new Error(`${claimed}: the same angles are not added to each side`);
+      const base: Equality = { kind: "eq", left: sumOf(bl), right: sumOf(br) };
+      if (facts.some((f) => (sums.equal(f.left, base.left) && sums.equal(f.right, base.right)) || (sums.equal(f.left, base.right) && sums.equal(f.right, base.left)))) {
+        return { kind: "added", base, whole: false, added };
+      }
+      if ((bl.length === 1 && sums.composes(bl[0], br)) || (br.length === 1 && sums.composes(br[0], bl))) return { kind: "added", base, whole: true, added };
+      throw new Error(`${claimed}: ${base.left} and ${base.right} are not shown equal, nor is one made of the others`);
+    }
+
+    if (j.ref === "C.N. 3" && [eq.left, eq.right, ...facts.flatMap((f) => [f.left, f.right])].some((x) => x.includes(SUM))) {
+      // "Let AED be subtracted from each": an equality of sums, less the same angles on each side.
+      for (const f of facts) for (const [fl, fr] of [[f.left, f.right], [f.right, f.left]]) {
+        const [tl, tr] = [sums.minus(partsOf(fl), partsOf(eq.left)), sums.minus(partsOf(fr), partsOf(eq.right))];
+        if (tl?.length && tr?.length === tl.length && sums.minus(tl, tr)?.length === 0) return { kind: "taken", from: { kind: "eq", left: fl, right: fr }, taken: tl };
+      }
+      if (this.find(eq.left)?.kind !== "segment") throw new Error(`${claimed}: no equals taken from equals leave ${written[0]} and ${written[1]}`);
+    }
+
+    if (j.ref === "I.13") {
+      // "Since AE stands on CD, making the angles CEA, AED, they are equal to two right angles."
+      const two = (x: string) => partsOf(x).length === 2 && partsOf(x).every((p) => p === RIGHT);
+      const angles = two(eq.right) ? partsOf(eq.left) : two(eq.left) ? partsOf(eq.right) : [];
+      if (angles.length !== 2 || angles.some((a) => this.find(a)?.kind !== "angle")) throw new Error(`${claimed}: I.13 shows two angles equal to two right angles`);
+      const { common, vertex, on } = this.sideBySide(angles[0], angles[1], claimed);
+      const standing = this.lineOrPart(common + vertex, this.steps.length).id;
+      return { kind: "onLine", angles: angles as [string, string], standing, on };
     }
 
     if (j.ref === "C.N. 3") {
@@ -926,6 +1100,7 @@ class ProofBuilder {
         return s?.kind === "point" ? s.p : null;
       };
       const remainder = (whole: string, part: string, rest: string) => {
+        if ([whole, part, rest].some((id) => this.find(id)?.kind !== "segment")) return false;
         const [w, p, r] = [ends(whole), ends(part), ends(rest)];
         const x = w.find((e) => p.includes(e));
         if (!x) return false;
@@ -1020,6 +1195,63 @@ class ProofBuilder {
   }
 
   /**
+   * Sums of angles, on the figure as placed: the same angle under two names (EBA, ABE; or one a
+   * call draws) is one part.
+   */
+  private sums() {
+    const scene = evaluate({ objects: this.objects });
+    const same = (p: string, q: string) => p === q || sameAngle(scene.get(p), scene.get(q));
+    /** xs less ys, part by part; null when ys are not all in xs. */
+    const minus = (xs: string[], ys: string[]): string[] | null => {
+      const rest = [...xs];
+      for (const y of ys) {
+        const i = rest.findIndex((x) => same(x, y));
+        if (i < 0) return null;
+        rest.splice(i, 1);
+      }
+      return rest;
+    };
+    const common = (xs: string[], ys: string[]): string[] => {
+      const rest = [...ys];
+      return xs.filter((x) => {
+        const i = rest.findIndex((y) => same(x, y));
+        if (i >= 0) rest.splice(i, 1);
+        return i >= 0;
+      });
+    };
+    /** Whether a whole angle is made of the parts, side by side, filling it (CBE of CBA and ABE). */
+    const composes = (whole: string, parts: string[]): boolean => {
+      const w = scene.get(whole);
+      const ps = parts.map((p) => scene.get(p));
+      if (w?.kind !== "angle" || ps.some((p) => p?.kind !== "angle" || dist(p.v, w.v) > 1e-6)) return false;
+      const dir = (p: Vec) => Math.atan2(p.y - w.v.y, p.x - w.v.x);
+      const turn = (t: number) => Math.atan2(Math.sin(t), Math.cos(t));
+      const a0 = dir(w.a);
+      const sign = Math.sign(turn(dir(w.b) - a0));
+      const size = angleSize(w);
+      const spans = ps
+        .map((p) => {
+          const q = p as Extract<Shape, { kind: "angle" }>;
+          const [t1, t2] = [q.a, q.b].map((x) => sign * turn(dir(x) - a0));
+          return [Math.min(t1, t2), Math.max(t1, t2)];
+        })
+        .sort((m, n) => m[0] - n[0]);
+      const eps = 1e-6;
+      return spans.every(([lo, hi], i) => lo > -eps && hi < size + eps && Math.abs(lo - (i ? spans[i - 1][1] : 0)) < eps) && Math.abs(spans.at(-1)![1] - size) < eps;
+    };
+    return {
+      minus,
+      common,
+      composes,
+      /** Two sums of the same parts, in any order. */
+      equal: (x: string, y: string) => {
+        const [px, py] = [partsOf(x), partsOf(y)];
+        return px.length === py.length && minus(px, py)?.length === 0;
+      },
+    };
+  }
+
+  /**
    * Equality as far as it is established: segments by the claims and facts joining them, angles
    * also under another name (DAF is BAF when D lies on AB).
    */
@@ -1060,12 +1292,25 @@ class ProofBuilder {
    * What the proof establishes, and the finished model: `triangle("A", "B", "C").equilateral()`,
    * or `segment("A", "L").from("A").equals("BC")`.
    */
-  concludes(what: TriangleSpec | SegmentSpec | AngleSpec): ProofModel {
+  concludes(what: TriangleSpec | SegmentSpec | AngleSpec | Equality): ProofModel {
     let conclusion: Conclusion;
     const facts = this.established();
     const scene = evaluate({ objects: this.objects });
     const same = this.sameness(facts, scene);
-    if (what instanceof AngleSpec && what.equalTo) {
+    if (!(what instanceof TriangleSpec || what instanceof SegmentSpec || what instanceof AngleSpec)) {
+      // "The angles CBA, ABD are equal to two right angles" (I.13).
+      const said = `concludes ${what.left} = ${what.right}`;
+      if (what.right !== sumOf([RIGHT, RIGHT])) throw new Error(`${said}: only two angles equal to two right angles, so far`);
+      const angles = partsOf(what.left).map((n) => this.findAngle(n));
+      if (angles.length !== 2 || angles.some((a) => !a)) throw new Error(`${said}: name two angles drawn, e.g. sum("CBA", "ABD")`);
+      const [x, y] = angles as [string, string];
+      const sums = this.sums();
+      if (!facts.some((f) => (sums.equal(f.left, sumOf([x, y])) && f.right === what.right) || (sums.equal(f.right, sumOf([x, y])) && f.left === what.right))) {
+        throw new Error(`${said}: they are not shown equal to two right angles`);
+      }
+      const { common, vertex, on } = this.sideBySide(x, y, said);
+      conclusion = { kind: "angleSum", angles: [x, y], standing: this.lineOrPart(common + vertex, this.steps.length - 1).id, on } satisfies AngleSum;
+    } else if (what instanceof AngleSpec && what.equalTo) {
       // "The angle BAC is equal to the angle EDF": shown so.
       const [x, y] = [this.findAngle(what.name), this.findAngle(what.equalTo)];
       if (!x || !y) throw new Error(`concludes: there is no angle ${x ? what.equalTo : what.name}`);

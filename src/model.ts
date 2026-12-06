@@ -86,6 +86,16 @@ export const ANGLE = "∠";
 /** An angle's name without the sign: "BAC". */
 export const angleName = (id: string): string => (id.startsWith(ANGLE) ? id.slice(ANGLE.length) : id);
 
+/** One right angle, as a magnitude: two right angles are "⊾+⊾". */
+export const RIGHT = "⊾";
+/**
+ * A sum of magnitudes (angles, right angles), as one side of an equality: its parts' ids joined
+ * with "+", in the order written ("∠CBA+∠ABE"). A single angle is a sum of one part.
+ */
+export const SUM = "+";
+export const partsOf = (id: string): string[] => id.split(SUM);
+export const sumOf = (parts: string[]): string => parts.join(SUM);
+
 /** An angle, named by a point on each arm and its vertex in the middle ("∠BAC": vertex A). */
 export interface Angle extends Base {
   kind: "angle";
@@ -260,7 +270,9 @@ export type Choice =
   /** Not this point: the other meeting point. */
   | { kind: "otherThan"; point: string }
   /** On the other side of the line from → to than this point. */
-  | { kind: "awayFrom"; point: string; from: string; to: string };
+  | { kind: "awayFrom"; point: string; from: string; to: string }
+  /** On the same side of the line from → to as this point. */
+  | { kind: "toward"; point: string; from: string; to: string };
 
 /** A straight line through a, in direction u (unit). */
 export interface Line {
@@ -301,6 +313,11 @@ export const CHOICES: { [K in Choice["kind"]]: ChoiceRule<K> } = {
   awayFrom: {
     points: (c) => [c.point, c.from, c.to],
     keeps: (q, c, at) => cross(at(c.from), at(c.to), q) * cross(at(c.from), at(c.to), at(c.point)) < 0,
+    rename: (c, n) => ({ ...c, point: n(c.point), from: n(c.from), to: n(c.to) }),
+  },
+  toward: {
+    points: (c) => [c.point, c.from, c.to],
+    keeps: (q, c, at) => cross(at(c.from), at(c.to), q) * cross(at(c.from), at(c.to), at(c.point)) > 0,
     rename: (c, n) => ({ ...c, point: n(c.point), from: n(c.from), to: n(c.to) }),
   },
 };
@@ -381,7 +398,19 @@ export type Grounds =
    * Two triangles with a vertex each (I.4, I.8): the two sides about it, and either the angle
    * between them (I.4) or the base (I.8). A side equal to itself is common to both triangles.
    */
-  | { kind: "triangles"; triangles: [string, string]; sides: [Equality, Equality]; angle?: Equality; base?: Equality };
+  | { kind: "triangles"; triangles: [string, string]; sides: [Equality, Equality]; angle?: Equality; base?: Equality }
+  /**
+   * Equals added to equals (C.N. 2): `base`, an equality established, or a whole angle and the
+   * angles it is made of, seen in the figure (`whole`), with the same angles added to each side.
+   */
+  | { kind: "added"; base: Equality; whole: boolean; added: string[] }
+  /** Equals taken from equals (C.N. 3): from an equality of sums, the same angles taken from each. */
+  | { kind: "taken"; from: Equality; taken: string[] }
+  /**
+   * Two angles a straight line makes standing on another (I.13): together, two right angles. The
+   * line standing, and the line it stands on.
+   */
+  | { kind: "onLine"; angles: [string, string]; standing: string; on: string };
 
 export interface Equilateral {
   kind: "equilateral";
@@ -454,19 +483,42 @@ export interface Perpendicular {
   angles: [string, string];
 }
 
-export type Conclusion = Equilateral | PlacedEqual | CutOff | BisectedAngle | BisectedLine | Congruent | EqualAngles | Perpendicular;
+/**
+ * "The angles CBA, ABD are equal to two right angles" (I.13): the angles a line standing on
+ * another makes with it, and those lines.
+ */
+export interface AngleSum {
+  kind: "angleSum";
+  angles: [string, string];
+  standing: string;
+  on: string;
+}
 
-/** A hypothesis on the givens: one line greater than another (I.3: AB the greater, CF the less). */
+export type Conclusion = Equilateral | PlacedEqual | CutOff | BisectedAngle | BisectedLine | Congruent | EqualAngles | Perpendicular | AngleSum;
+
+/**
+ * A hypothesis on the givens: one line greater than another (I.3: AB the greater, CF the less), or
+ * one angle (I.13: CBA the greater, the case its proof is written for).
+ */
 export interface Greater {
   kind: "greater";
   greater: string;
   less: string;
 }
 
+/** An angle's size, in radians, less than two right angles. */
+export const angleSize = (s: { v: Vec; a: Vec; b: Vec }): number => {
+  const d = Math.atan2(s.a.y - s.v.y, s.a.x - s.v.x) - Math.atan2(s.b.y - s.v.y, s.b.x - s.v.x);
+  return Math.abs(Math.atan2(Math.sin(d), Math.cos(d)));
+};
+
+/** A line's length or an angle's size, on a figure; NaN for anything else. */
+export const measure = (s: Shape | null | undefined): number =>
+  s?.kind === "segment" ? dist(s.a, s.b) : s?.kind === "angle" ? angleSize(s) : NaN;
+
 /** Whether a hypothesis holds on a figure (a line that cannot be built holds nothing). */
 export function holds(h: Greater, scene: Scene): boolean {
-  const [g, l] = [scene.get(h.greater), scene.get(h.less)];
-  return g?.kind === "segment" && l?.kind === "segment" && dist(g.a, g.b) > dist(l.a, l.b);
+  return measure(scene.get(h.greater)) > measure(scene.get(h.less));
 }
 
 /** What a coincidence rests on: an equality (AB = DE puts B on E), both ends (BC on EF), or I.7. */
@@ -571,7 +623,7 @@ export function conclusionSegments(model: ProofModel): string[] {
   if (c.kind === "bisectedAngle") return [c.by];
   if (c.kind === "bisectedLine") return [c.segment, ...c.halves];
   if (c.kind === "congruent") return c.base;
-  if (c.kind === "equalAngles") return [];
+  if (c.kind === "equalAngles" || c.kind === "angleSum") return [];
   if (c.kind === "perpendicular") return [c.line];
   const [a, b, v] = c.vertices;
   return [segmentBetween(a, b), segmentBetween(b, v), segmentBetween(v, a)].filter((x): x is string => !!x);
@@ -605,8 +657,11 @@ export type Scene = Map<string, Shape | null>;
 export function evaluate(
   model: Pick<ProofModel, "objects">,
   free: Record<string, Vec> = {},
-  /** Called: the caller's choices among its meeting points, and the caller's points they name. */
-  call?: { choose?: Record<string, Choice[]>; outside: Outside },
+  /**
+   * Called: where the caller puts its given points (`at`), the caller's choices among its meeting
+   * points, and the caller's points they name. A choice keyed "I.1/C" is for a call of its own.
+   */
+  call?: { at?: Record<string, Vec>; choose?: Record<string, Choice[]>; outside: Outside },
 ): Scene {
   const scene: Scene = new Map();
   const pt = (id: string): Vec | null => {
@@ -615,6 +670,12 @@ export function evaluate(
   };
 
   for (const o of model.objects) {
+    // A given point the caller places (I.11's C, on its line here wherever the caller has it).
+    const placed = call?.at?.[o.id];
+    if (placed) {
+      scene.set(o.id, { kind: "point", p: placed });
+      continue;
+    }
     switch (o.kind) {
       case "point":
         scene.set(o.id, { kind: "point", p: free[o.id] ?? o.initial });
@@ -703,14 +764,19 @@ export function evaluate(
       }
       case "call": {
         // Run the called proof on the points bound to its givens; keep all it builds, by "call/id".
-        const free: Record<string, Vec> = {};
+        const at: Record<string, Vec> = {};
         for (const [theirs, ours] of Object.entries(o.inputs)) {
           const p = pt(ours);
           if (!p) break;
-          free[theirs] = p;
+          at[theirs] = p;
         }
-        if (Object.keys(free).length !== Object.keys(o.inputs).length) break;
-        for (const [id, shape] of evaluate(o.proof, free, { choose: o.choose, outside: pt })) scene.set(`${o.id}/${id}`, shape);
+        if (Object.keys(at).length !== Object.keys(o.inputs).length) break;
+        // Choices made further out for what this call builds inside ("I.11/I.1/C" → "I.1/C").
+        const deeper = Object.entries(call?.choose ?? {}).flatMap(([k, v]) => (k.startsWith(`${o.id}/`) ? [[k.slice(o.id.length + 1), v]] : []));
+        const choose = { ...o.choose, ...Object.fromEntries(deeper) };
+        // A point further out ("../../A") is found through the caller's own caller.
+        const outside: Outside = (id) => (id.startsWith(OUTSIDE) ? (call?.outside(id.slice(OUTSIDE.length)) ?? null) : pt(id));
+        for (const [id, shape] of evaluate(o.proof, {}, { at, choose, outside })) scene.set(`${o.id}/${id}`, shape);
         break;
       }
       case "result":

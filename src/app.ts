@@ -2,7 +2,7 @@ import "./style.css";
 import { PROOFS } from "../proofs";
 import { createFigure, frameFor, HOME, sameCamera, tones, VIEW, type Box, type Camera, type Tone, type View } from "./figure";
 import { dist, type Vec } from "./geometry";
-import { conclusionSegments, evaluate, holds, isFree, placeAcross, placeAlong, placePolar, type ProofModel, type Scene } from "./model";
+import { ANGLE, conclusionSegments, evaluate, holds, partsOf, RIGHT, isFree, placeAcross, placeAlong, placePolar, type ProofModel, type Scene } from "./model";
 import { register } from "./registry";
 import { optimise } from "./layout";
 import { dragHint, eyebrow, prose, type ProseStep, type Reused, type Run } from "./prose";
@@ -113,7 +113,8 @@ function runsTo(parent: HTMLElement, runs: Run[]) {
     if ("text" in r) {
       if (!r.eq) parent.append(r.text);
       else {
-        const sign = mentionOf(h("span", "mention mention-eq", "="), r.eq);
+        // Pointing at it shows both sides: sums by their angles.
+        const sign = mentionOf(h("span", "mention mention-eq", "="), r.eq.flatMap(partsOf).filter((p) => p !== RIGHT));
         sign.setAttribute("aria-label", `${r.eq[0]} equals ${r.eq[1]}`);
         parent.append(r.text.slice(0, 1), sign, r.text.slice(2));
       }
@@ -146,6 +147,7 @@ function claimedBy(model: ProofModel): Set<string> {
   else if (c.kind === "congruent") [...c.triangles, ...c.angles.flat()].forEach((id) => ids.add(id));
   else if (c.kind === "equalAngles") c.angles.forEach((id) => ids.add(id));
   else if (c.kind === "perpendicular") [c.foot, ...c.angles].forEach((id) => ids.add(id));
+  else if (c.kind === "angleSum") [c.standing, ...c.angles].forEach((id) => ids.add(id));
   return ids;
 }
 
@@ -168,9 +170,13 @@ function statementOf(model: ProofModel): Set<string> {
 function spokenOf(model: ProofModel, n: number, runs: Run[]): Set<string> {
   const step = model.steps[n];
   const ids = new Set([...refsOf(runs), ...step.objects]);
+  // Sums by their angles (CBA+ABE: CBA and ABE).
+  const add = (id: string) => partsOf(id).forEach((p) => p !== RIGHT && ids.add(p));
   if (step.kind === "claim" && step.grounds?.kind === "equalities") {
-    for (const f of step.grounds.facts) ids.add(f.left).add(f.right);
+    for (const f of step.grounds.facts) [f.left, f.right].forEach(add);
   }
+  if (step.kind === "claim" && step.grounds?.kind === "added") [step.grounds.base.left, step.grounds.base.right, ...step.grounds.added].forEach(add);
+  if (step.kind === "claim" && step.grounds?.kind === "taken") [step.grounds.from.left, step.grounds.from.right].forEach(add);
   if (step.kind === "claim" && step.grounds?.kind === "triangles") {
     const g = step.grounds;
     for (const f of [...g.sides, g.angle, g.base]) if (f) ids.add(f.left).add(f.right);
@@ -848,7 +854,8 @@ function mount(model: ProofModel, kept?: Kept): Mounted {
     const [g, l] = [broken.label(broken.h.greater), broken.label(broken.h.less)];
     const who = broken.by ? `${broken.by}, used here,` : "the proof";
     // Drawn up to the step before the proposition that needs it, so both lines are there to see.
-    return { why: `${l} is now longer than ${g}, but ${who} needs ${g} to be the greater. Drag them back.`, reach: Math.max(broken.at - 1, 0) };
+    const more = broken.h.less.startsWith(ANGLE) ? "wider" : "longer";
+    return { why: `${l} is now ${more} than ${g}, but ${who} needs ${g} to be the greater. Drag them back.`, reach: Math.max(broken.at - 1, 0) };
   };
 
   // ---- Wiring --------------------------------------------------------------------

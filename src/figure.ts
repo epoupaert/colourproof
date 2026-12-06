@@ -9,8 +9,8 @@ export const VIEW = { width: 800, height: 600, margin: 30 };
 export type Tone = "alpha" | "beta" | "ink" | "fill";
 
 const CIRCLE_TONES: Tone[] = ["alpha", "beta"];
-/** Angles shown equal share a colour, as in Byrne; an angle equal to no other is blue. */
-const ANGLE_TONES: Tone[] = ["beta", "alpha", "fill"];
+/** Angles shown equal share a colour, as in Byrne; an angle equal to no other has one of its own. */
+const ANGLE_TONES: Tone[] = ["beta", "alpha", "fill", "ink"];
 /** Lines shown equal that no circle colours (I.4's sides): a colour a pair. */
 const LINE_TONES: Tone[] = ["beta", "alpha", "fill"];
 const NS = "http://www.w3.org/2000/svg";
@@ -77,13 +77,16 @@ export function tones(model: ProofModel): Map<string, Tone> {
         ? []
         : [s.claim, ...(s.grounds?.kind === "triangles" && s.grounds.angle ? [s.grounds.angle] : [])],
   );
+  // Right angles shown so together (I.13's CBE, EBD) are a pair too.
+  for (const s of model.steps) if (s.kind === "right") pairs.push({ kind: "eq", left: s.angles[0], right: s.angles[1] });
   let next = 0;
   for (const p of pairs) {
     if (!angles.has(p.left) || !angles.has(p.right) || result.has(p.left)) continue;
     const t = ANGLE_TONES[next++ % ANGLE_TONES.length];
     result.set(p.left, t).set(p.right, t);
   }
-  for (const id of angles) if (!result.has(id)) result.set(id, "alpha");
+  // Every other angle a colour of its own, in turn, so that angles taken together (I.13) tell apart.
+  for (const id of angles) if (!result.has(id)) result.set(id, ANGLE_TONES[next++ % ANGLE_TONES.length]);
   for (const h of callInternals(model)) if (h.kind === "angle") result.set(h.id, "alpha");
   return result;
 }
@@ -447,6 +450,15 @@ export function createFigure(
       if (!sh || key.startsWith("tick:") || !isVisible(key, part, view)) return [];
       return sh.kind === "segment" || sh.kind === "ray" || sh.kind === "circle" ? [sh] : [];
     });
+    /** The angles drawn at a point: where each starts, and how far it turns. */
+    const wedgesAt = (p: Vec): [number, number][] =>
+      [...parts].flatMap(([key, part]) => {
+        const sh = scene.get(part.object);
+        if (sh?.kind !== "angle" || dist(sh.v, p) > 1e-6 || !isVisible(key, part, view)) return [];
+        const a1 = Math.atan2(sh.a.y - p.y, sh.a.x - p.x);
+        const a2 = Math.atan2(sh.b.y - p.y, sh.b.x - p.x);
+        return [[a1, Math.atan2(Math.sin(a2 - a1), Math.cos(a2 - a1))] as [number, number]];
+      });
     const labelSpot = (p: Vec): Vec => {
       const near = 1.5;
       const dirs: number[] = [];
@@ -479,7 +491,12 @@ export function createFigure(
         const next = i + 1 < sorted.length ? sorted[i + 1] : sorted[0] + TAU;
         const gap = next - d;
         const mid = d + gap / 2;
-        const score = gap * (1 + 0.25 * Math.cos(mid - away));
+        // A gap an angle's wedge fills (I.15's vertical angles at E) is a poor place for a letter.
+        const filled = wedgesAt(p).some(([a1, d]) => {
+          const t = Math.atan2(Math.sin(mid - a1), Math.cos(mid - a1));
+          return d > 0 ? t > 0 && t < d : t < 0 && t > d;
+        });
+        const score = gap * (1 + 0.25 * Math.cos(mid - away)) * (filled ? 0.3 : 1);
         if (score > best.score) best = { score, mid };
       });
       return inFrame(add(p, vec(Math.cos(best.mid) * 22, Math.sin(best.mid) * 22)));

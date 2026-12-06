@@ -47,6 +47,10 @@ const references = {
     name: "Common notion 1",
     text: "Things which are equal to the same thing are also equal to one another.",
   },
+  "C.N. 2": {
+    name: "Common notion 2",
+    text: "If equals be added to equals, the wholes are equal.",
+  },
   "C.N. 3": {
     name: "Common notion 3",
     text: "If equals be subtracted from equals, the remainders are equal.",
@@ -81,6 +85,18 @@ const references = {
       "If two triangles have the two sides equal to two sides respectively, and have also the base equal " +
       "to the base, they will also have the angles equal which are contained by the equal straight lines.",
     gloss: "Side, side, side: three sides fix a triangle's angles.",
+  },
+  "I.11": {
+    name: "Proposition 11",
+    text: "To draw a straight line at right angles to a given straight line from a given point on it.",
+    gloss: "From a point on a line, a perpendicular can always be raised.",
+  },
+  "I.13": {
+    name: "Proposition 13",
+    text:
+      "If a straight line set up on a straight line make angles, it will make either two right angles or " +
+      "angles equal to two right angles.",
+    gloss: "The two angles a line makes standing on another add up to two right angles: 180°.",
   },
 } satisfies Record<string, Reference>;
 
