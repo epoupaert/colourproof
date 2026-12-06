@@ -50,6 +50,18 @@ export interface PolarPoint extends Base {
   length: [string, string];
   direction: { kind: "free"; t: number } | { kind: "turned"; from: string; angle: [string, string, string] };
 }
+/**
+ * A given point held by two lengths from the ends of a known line (I.8's F: DF = AC, EF = BC): the
+ * apex of a triangle on that line, on the side the layout puts it (on the left of base[0] → base[1],
+ * on screen, or not).
+ */
+export interface ApexPoint extends Base {
+  kind: "apex";
+  base: [string, string];
+  /** Its distances from base[0] and base[1]: the lengths of these lines. */
+  lengths: [[string, string], [string, string]];
+  left: boolean;
+}
 /** A triangle moved onto another (I.4): its vertices, and where they go, in order. */
 export interface Superposition extends Base {
   kind: "superposition";
@@ -116,6 +128,7 @@ export type GeoObject =
   | FreePoint
   | AlongPoint
   | PolarPoint
+  | ApexPoint
   | MeetPoint
   | Segment
   | Extension
@@ -129,7 +142,7 @@ export type GeoObject =
 
 /** Objects that are points in the figure. */
 export const isPoint = (o: GeoObject): boolean =>
-  o.kind === "point" || o.kind === "along" || o.kind === "polar" || o.kind === "meet" || o.kind === "end" || o.kind === "result";
+  o.kind === "point" || o.kind === "along" || o.kind === "polar" || o.kind === "apex" || o.kind === "meet" || o.kind === "end" || o.kind === "result";
 
 /** Points the reader can move: the given ones, those taken anywhere on a line, and those turned freely. */
 export const isFree = (o: GeoObject): boolean =>
@@ -159,6 +172,7 @@ export function callInternals(model: Pick<ProofModel, "objects" | "steps">): Int
         case "point":
         case "along":
         case "polar":
+        case "apex":
         case "result":
           return [{ ...base, kind: "result", call: "", of: o.id }];
         case "meet":
@@ -405,7 +419,27 @@ export interface Congruent {
   angles: [string, string][];
 }
 
-export type Conclusion = Equilateral | PlacedEqual | CutOff | BisectedAngle | BisectedLine | Congruent;
+/** "The angle BAC is equal to the angle EDF" (I.8). */
+export interface EqualAngles {
+  kind: "equalAngles";
+  angles: [string, string];
+}
+
+/**
+ * "CF has been drawn at right angles to AB from C" (I.11), "CH has been drawn perpendicular to AB"
+ * (I.12): a line standing on another, the adjacent angles it makes shown right.
+ */
+export interface Perpendicular {
+  kind: "perpendicular";
+  line: string;
+  to: string;
+  /** Where it stands on the other line. */
+  foot: string;
+  /** The adjacent angles, shown equal and so right. */
+  angles: [string, string];
+}
+
+export type Conclusion = Equilateral | PlacedEqual | CutOff | BisectedAngle | BisectedLine | Congruent | EqualAngles | Perpendicular;
 
 /** A hypothesis on the givens: one line greater than another (I.3: AB the greater, CF the less). */
 export interface Greater {
@@ -420,8 +454,16 @@ export function holds(h: Greater, scene: Scene): boolean {
   return g?.kind === "segment" && l?.kind === "segment" && dist(g.a, g.b) > dist(l.a, l.b);
 }
 
-/** What a coincidence rests on: an equality (AB = DE puts B on E), or both ends (BC on EF). */
-export type CoincidenceGrounds = { kind: "equal"; fact: Equality; written?: [string, string] } | { kind: "ends" };
+/** What a coincidence rests on: an equality (AB = DE puts B on E), both ends (BC on EF), or I.7. */
+export type CoincidenceGrounds =
+  | { kind: "equal"; fact: Equality; written?: [string, string] }
+  | { kind: "ends" }
+  /**
+   * A vertex, once the base is placed (I.8's A on D, BC on EF): its sides equal to the other's, on
+   * the same side of the base; no other point can have them (I.7). The sides as written from the
+   * base (BA = ED, CA = FD), and the base it stands on now (EF).
+   */
+  | { kind: "apex"; sides: [Equality, Equality]; written: [[string, string], [string, string]]; base: string };
 
 export type Step =
   | {
@@ -509,6 +551,8 @@ export function conclusionSegments(model: ProofModel): string[] {
   if (c.kind === "bisectedAngle") return [c.by];
   if (c.kind === "bisectedLine") return [c.segment, ...c.halves];
   if (c.kind === "congruent") return c.base;
+  if (c.kind === "equalAngles") return [];
+  if (c.kind === "perpendicular") return [c.line];
   const [a, b, v] = c.vertices;
   return [segmentBetween(a, b), segmentBetween(b, v), segmentBetween(v, a)].filter((x): x is string => !!x);
 }
@@ -594,6 +638,16 @@ export function evaluate(
           }
         }
         scene.set(o.id, c && l0 && l1 && dir !== null ? { kind: "point", p: add(c, scale({ x: Math.cos(dir), y: Math.sin(dir) }, dist(l0, l1))) } : null);
+        break;
+      }
+      case "apex": {
+        const [b0, b1] = o.base.map(pt);
+        const [r0, r1] = o.lengths.map(([x, y]) => {
+          const [p, q] = [pt(x), pt(y)];
+          return p && q ? dist(p, q) : null;
+        });
+        const q = b0 && b1 && r0 !== null && r1 !== null ? circleCircle(b0, r0, b1, r1).find((m) => isLeftOf(m, b0, b1) === o.left) : undefined;
+        scene.set(o.id, q ? { kind: "point", p: q } : null);
         break;
       }
       case "superposition": {

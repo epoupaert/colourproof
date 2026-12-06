@@ -144,6 +144,8 @@ function claimedBy(model: ProofModel): Set<string> {
   else if (c.kind === "bisectedAngle") [c.angle, ...c.halves].forEach((id) => ids.add(id));
   else if (c.kind === "bisectedLine") ids.add(c.at);
   else if (c.kind === "congruent") [...c.triangles, ...c.angles.flat()].forEach((id) => ids.add(id));
+  else if (c.kind === "equalAngles") c.angles.forEach((id) => ids.add(id));
+  else if (c.kind === "perpendicular") [c.foot, ...c.angles].forEach((id) => ids.add(id));
   return ids;
 }
 

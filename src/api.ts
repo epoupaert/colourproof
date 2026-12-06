@@ -1,6 +1,6 @@
 // The fluent API used to write a proof. It builds a ProofModel (plain data).
 
-import { dist, vec } from "./geometry";
+import { dist, isLeftOf, vec } from "./geometry";
 import type { AssumptionName, RefName } from "./references";
 import { register } from "./registry";
 import {
@@ -16,6 +16,7 @@ import {
   type CoincidenceGrounds,
   type Congruent,
   type CutOff,
+  type EqualAngles,
   type Scene,
   choiceNeedsLine,
   choicePoints,
@@ -166,6 +167,7 @@ export class AngleSpec {
     readonly points: [string, string, string],
     readonly by?: string,
     readonly meets?: string,
+    readonly equalTo?: string,
   ) {}
   get vertex(): string {
     return this.points[1];
@@ -178,11 +180,15 @@ export class AngleSpec {
   }
   /** It is cut in two equal angles by this straight line, from its vertex. */
   bisectedBy(line: string): AngleSpec {
-    return new AngleSpec(this.points, line, this.meets);
+    return new AngleSpec(this.points, line, this.meets, this.equalTo);
   }
   /** The bisecting line ends where it meets this line. */
   meeting(line: string): AngleSpec {
-    return new AngleSpec(this.points, this.by, line);
+    return new AngleSpec(this.points, this.by, line, this.equalTo);
+  }
+  /** As a conclusion: it is equal to this angle (I.8: `angle("B", "A", "C").equals("EDF")`). */
+  equals(other: string): AngleSpec {
+    return new AngleSpec(this.points, this.by, this.meets, other);
   }
 }
 
@@ -205,7 +211,7 @@ export const Def = { 15: "Def. 15" } as const satisfies Record<number, RefName>;
 /** Euclid's common notions. */
 export const CN = { 1: "C.N. 1", 3: "C.N. 3", 4: "C.N. 4" } as const satisfies Record<number, RefName>;
 /** Propositions cited for what they state (a theorem used in a claim, like I.4 in I.10). */
-export const Prop = { 4: "I.4", 8: "I.8" } as const satisfies Record<number, RefName>;
+export const Prop = { 4: "I.4", 7: "I.7", 8: "I.8" } as const satisfies Record<number, RefName>;
 
 /** A reference given as a proposition (`by(I1)`): what it constructs is brought in as one step. */
 export type ByProposition = Justification & { proof: ProofModel };
@@ -322,9 +328,25 @@ class ProofBuilder {
   private holdBy(p: string, conditions: Equality[], at: number): boolean {
     const known = (n: string) => [...n].every((x) => x !== p && this.find(x));
     const sides = conditions.flatMap((c) => [[c.left, c.right], [c.right, c.left]] as [string, string][]);
-    const length = sides.find(([mine, other]) => mine.length === 2 && mine.includes(p) && known(mine.replace(p, "")) && other.length === 2 && known(other));
+    const lengths = sides.filter(([mine, other]) => mine.length === 2 && mine.includes(p) && known(mine.replace(p, "")) && other.length === 2 && known(other));
+    const length = lengths[0];
     if (!length) return false;
     const center = length[0].replace(p, "");
+    // Two lengths from two known points (I.8's F: DF = AC, EF = BC): the apex of a triangle on the
+    // line between them, on the side the layout puts it.
+    const second = lengths.find(([mine]) => mine.replace(p, "") !== center);
+    if (second) {
+      const base: [string, string] = [center, second[0].replace(p, "")];
+      const pos = this.positions?.[p];
+      if (!pos) throw new Error(`layout: no position for point ${p}, held by ${length[0]} and ${second[0]}`);
+      const scene = evaluate({ objects: this.objects });
+      const [b0, b1] = base.map((x) => scene.get(x));
+      if (b0?.kind !== "point" || b1?.kind !== "point") throw new Error(`given: ${base.join(" and ")} are not placed`);
+      const left = isLeftOf(vec(pos[0], pos[1]), b0.p, b1.p);
+      this.add({ kind: "apex", id: p, introducedAt: at, base, lengths: [[...length[1]], [...second[1]]] as [[string, string], [string, string]], left });
+      if (evaluate({ objects: this.objects }).get(p) == null) throw new Error(`given: no point is at ${length[0]} = ${length[1]} and ${second[0]} = ${second[1]}`);
+      return true;
+    }
     const turned = sides.find(([mine, other]) => mine.length === 3 && mine[1] === center && mine.includes(p) && known(mine.replace(p, "")) && other.length === 3 && known(other));
     let direction: Extract<GeoObject, { kind: "polar" }>["direction"];
     if (turned) {
@@ -392,7 +414,24 @@ class ProofBuilder {
     let grounds: CoincidenceGrounds;
     let objects: string[];
 
-    if (a.length === 1 && b.length === 1) {
+    if (a.length === 1 && b.length === 1 && justification?.kind === "by" && justification.ref === "I.7") {
+      // A vertex, once the base coincides (I.8: A on D, BC on EF): its two sides equal to the
+      // other's, from ends that coincide. On that side of the base no other point has them (I.7).
+      const ends = [...this.coincident.points].filter(([x, y]) => this.findSegment(a + x) && this.findSegment(b + y));
+      const sides = ends.flatMap(([x, y]) => {
+        const [l, r] = [this.segmentByName(a + x), this.segmentByName(b + y)];
+        return same.equal(l.id, r.id, scene) ? [{ e: { kind: "eq", left: l.id, right: r.id } as Equality, written: [x + a, y + b] as [string, string], base: [x, y] }] : [];
+      });
+      if (sides.length < 2) throw new Error(`${said}: ${a} and ${b} need two sides shown equal, from ends that coincide`);
+      // Written as one path through the vertex: BA, AC on ED, DF.
+      const [s1, s2] = [sides[0], { ...sides[1], written: [a + sides[1].base[0], b + sides[1].base[1]] as [string, string] }];
+      const base = this.findSegment(s1.base[1] + s2.base[1]);
+      if (!base) throw new Error(`${said}: there is no line ${s1.base[1]}${s2.base[1]} for them to stand on`);
+      grounds = { kind: "apex", sides: [s1.e, s2.e], written: [s1.written, s2.written], base: base.id };
+      this.coincident.points.set(a, b);
+      for (const s of [s1, s2]) this.coincident.lines.push([s.e.left, s.e.right]);
+      objects = [a, b, s1.e.left, s1.e.right, s2.e.left, s2.e.right];
+    } else if (a.length === 1 && b.length === 1) {
       // A point at the far end of two lines that coincide, if they are equal.
       const line = this.coincident.lines.find(([l, r]) => {
         const [x, y] = [this.segmentByName(l), this.segmentByName(r)];
@@ -529,6 +568,8 @@ class ProofBuilder {
       bisectedAngle: "the bisector of an angle",
       bisectedLine: "the midpoint of a straight line",
       congruent: "nothing: it proves triangles equal",
+      equalAngles: "nothing: it proves angles equal",
+      perpendicular: "a straight line at right angles to another",
     }[c.kind];
     const fail = (why: string): never => {
       throw new Error(`by(${proof.id}): ${proof.id} constructs ${what}; ${why}`);
@@ -916,7 +957,15 @@ class ProofBuilder {
     const facts = this.established();
     const scene = evaluate({ objects: this.objects });
     const same = this.sameness(facts, scene);
-    if (what instanceof AngleSpec) {
+    if (what instanceof AngleSpec && what.equalTo) {
+      // "The angle BAC is equal to the angle EDF": shown so.
+      const [x, y] = [this.findAngle(what.name), this.findAngle(what.equalTo)];
+      if (!x || !y) throw new Error(`concludes: there is no angle ${x ? what.equalTo : what.name}`);
+      if (!facts.some((f) => (f.left === x && f.right === y) || (f.left === y && f.right === x))) {
+        throw new Error(`concludes: the angles ${what.name} and ${what.equalTo} are not shown equal`);
+      }
+      conclusion = { kind: "equalAngles", angles: [x, y] } satisfies EqualAngles;
+    } else if (what instanceof AngleSpec) {
       // "The angle BAC has been bisected by AF": two angles shown equal, each between AF and an arm.
       const whole = this.findAngle(what.name);
       if (!whole) throw new Error(`concludes: there is no angle ${what.name}`);

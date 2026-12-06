@@ -99,6 +99,15 @@ function capabilitiesOf(proof: ProofModel): Capabilities {
     // A theorem: it builds nothing, and establishes the base and the remaining angles.
     gives = { kind: c.kind, points: [], objects: [] };
     facts = [c.base, ...c.angles].map(([left, right]) => ({ kind: "eq", left, right }));
+  } else if (c.kind === "equalAngles") {
+    // A theorem: it builds nothing, and establishes the two angles equal.
+    gives = { kind: c.kind, points: [], objects: [] };
+    facts = [{ kind: "eq", left: c.angles[0], right: c.angles[1] }];
+  } else if (c.kind === "perpendicular") {
+    // It gives back the end of the line it draws that it was not given (I.11's F, I.12's H).
+    const line = byId.get(c.line) as Extract<GeoObject, { kind: "segment" }>;
+    gives = { kind: c.kind, points: line.ends.filter((x) => !inputs.includes(x)), objects: [c.line] };
+    facts = [{ kind: "eq", left: c.angles[0], right: c.angles[1] }];
   } else if (c.kind === "bisectedLine") {
     gives = { kind: c.kind, points: [c.at], objects: [] };
     facts = [{ kind: "eq", left: c.halves[0], right: c.halves[1] }];

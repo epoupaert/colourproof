@@ -319,7 +319,7 @@ export function createFigure(
       handle.addEventListener("pointerenter", (e) => !dragging && e.pointerType === "mouse" && onHover(o.id));
       handle.addEventListener("pointerleave", () => !dragging && onHover(null));
       parts.set(o.id, { object: o.id, introducedAt: o.introducedAt, shape, halo, handle, label: label(o.id, "ink") });
-    } else if (o.kind === "meet" || o.kind === "result" || o.kind === "polar") {
+    } else if (o.kind === "meet" || o.kind === "result" || o.kind === "polar" || o.kind === "apex") {
       const shape = svg("circle", { class: "fig-point is-derived", r: 6 }, points);
       const line = o.kind !== "meet" ? undefined : o.on.find((id) => all.some((x) => x.id === id && (x.kind === "extension" || x.kind === "segment")));
       const hit = hitArea("circle", o.id, hitPoints);

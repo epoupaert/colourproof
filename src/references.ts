@@ -58,6 +58,15 @@ const references = {
       "namely those which the equal sides subtend.",
     gloss: "Side, angle, side: two sides and the angle between them fix the rest of a triangle.",
   },
+  "I.7": {
+    name: "Proposition 7",
+    text:
+      "Given two straight lines constructed on a straight line (from its extremities) and meeting in a point, " +
+      "there cannot be constructed on the same straight line (from its extremities), and on the same side of it, " +
+      "two other straight lines meeting in another point and equal to the former two respectively, namely each " +
+      "to that which has the same extremity with it.",
+    gloss: "On one side of a line, only one point lies at two given distances from its ends.",
+  },
   "I.8": {
     name: "Proposition 8",
     text:

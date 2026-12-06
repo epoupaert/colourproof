@@ -3,7 +3,7 @@
 // today's terms. Others (Byrne's, with signs for letters) can be added as another entry.
 
 import { ANGLE, angleName, OUTSIDE } from "./model";
-import type { AlongPoint, Circle, Conclusion, Equality, Extension, GeoObject, MeetPoint, ProofModel, Step } from "./model";
+import type { AlongPoint, Circle, Conclusion, Equality, Extension, GeoObject, MeetPoint, Perpendicular, ProofModel, Step } from "./model";
 import type { Run } from "./prose";
 
 type Claim = Extract<Step, { kind: "claim" }>;
@@ -12,14 +12,19 @@ type Superpose = Extract<Step, { kind: "superpose" }>;
 type Coincide = Extract<Step, { kind: "coincide" }>;
 
 /** A theorem shows something about what it is given; a problem builds something. */
-export const isTheorem = (model: ProofModel): boolean => model.conclusion.kind === "congruent";
+export const isTheorem = (model: ProofModel): boolean => model.conclusion.kind === "congruent" || model.conclusion.kind === "equalAngles";
 
-/** The triangle moved, and the one it is moved onto, with the vertex and side placed first. */
+/**
+ * The triangle moved, and the one it is moved onto, by their names (ABC, even when B goes first),
+ * with the vertex and side placed first.
+ */
 const superposed = (step: Superpose, k: Kit) => {
   const o = k.byId.get(step.superposition);
   if (o?.kind !== "superposition") throw new Error("no superposition");
   const [m, d] = [o.moving, o.onto];
-  return { moving: m.join(""), onto: d.join(""), point: [m[0], d[0]], line: [m[0] + m[1], d[0] + d[1]] };
+  const named = (v: string[]) =>
+    [...k.byId.values()].find((t) => t.kind === "triangle" && v.every((x) => t.vertices.includes(x)))?.id ?? v.join("");
+  return { moving: named(m), onto: named(d), point: [m[0], d[0]], line: [m[0] + m[1], d[0] + d[1]] };
 };
 
 /** A given condition as the author wrote it (AC = DF, not the sides' ids CA = FD). */
@@ -134,6 +139,14 @@ const sidesOf = (g: Triangles) => {
   };
 };
 
+/** Whether a perpendicular stands at a given point (I.11's C), or is let fall from one (I.12's C). */
+const footGiven = (c: Perpendicular, k: Kit) => k.model.steps[0].objects.includes(c.foot);
+/** The end of a perpendicular away from its foot. */
+const otherEnd = (c: Perpendicular, k: Kit) => {
+  const s = k.byId.get(c.line);
+  return s?.kind === "segment" ? s.ends.find((e) => e !== c.foot)! : c.line;
+};
+
 const circlesOf = (p: MeetPoint, k: Kit) => p.on.filter((id) => k.byId.get(id)?.kind === "circle");
 
 // ---- Euclid, in Heath's English -----------------------------------------------------
@@ -147,8 +160,13 @@ const HEATH: Record<string, string> = {
     "If two triangles have the two sides equal to two sides respectively, and have the angles contained by the equal " +
     "straight lines equal, they will also have the base equal to the base, the triangle will be equal to the triangle, " +
     "and the remaining angles will be equal to the remaining angles respectively, namely those which the equal sides subtend.",
+  "I.8":
+    "If two triangles have the two sides equal to two sides respectively, and have also the base equal to the base, " +
+    "they will also have the angles equal which are contained by the equal straight lines.",
   "I.9": "To bisect a given rectilineal angle.",
   "I.10": "To bisect a given finite straight line.",
+  "I.11": "To draw a straight line at right angles to a given straight line from a given point on it.",
+  "I.12": "To a given infinite straight line, from a given point which is not on it, to draw a perpendicular straight line.",
 };
 
 /** The common notions whose statement replaces "since …" in a claim. */
@@ -170,6 +188,8 @@ export const euclid: Wording = {
       bisectedAngle: "To bisect a given rectilineal angle.",
       bisectedLine: "To bisect a given finite straight line.",
       congruent: "If two triangles have two sides and the angle between them equal, they are equal in every part.",
+      equalAngles: "If two triangles have their three sides equal, they have the angles equal.",
+      perpendicular: "To draw a straight line at right angles to a given straight line.",
     }[model.conclusion.kind],
   close: (model) => (isTheorem(model) ? "Q.E.D." : "Q.E.F."),
   angle: (id, k) => [k.t("the angle "), k.ref(id, angleName(id))],
@@ -256,6 +276,16 @@ export const euclid: Wording = {
   coincide(step, k) {
     const [a, b] = step.what;
     const g = step.grounds;
+    // "Then BA, AC will also coincide with ED, DF; otherwise two other straight lines equal to them would
+    // stand on EF, on the same side, meeting in another point, which cannot be."
+    if (g.kind === "apex") {
+      const [[x1, y1], [x2, y2]] = g.written;
+      return [
+        k.t("Then "), line(x1, k), k.t(", "), line(x2, k), k.t(" will also coincide with "), line(y1, k), k.t(", "), line(y2, k),
+        k.t("; otherwise two other straight lines equal to them would stand on "), k.ref(g.base),
+        k.t(", on the same side, meeting in another point, which cannot be."),
+      ];
+    }
     // "The point B will coincide with E, because AB = DE."
     if (a.length === 1) return [k.t("The point "), k.ref(a), k.t(" will coincide with "), k.ref(b), k.t(", because "), ...(g.kind === "equal" ? k.eq(g.fact, g.written) : []), k.t(".")];
     // "BC will coincide with EF: two straight lines cannot enclose a space."
@@ -288,31 +318,51 @@ export const euclid: Wording = {
     if (g?.kind === "equalities") return [k.t("Since "), ...k.list(g.facts.map((f) => k.eq(f))), k.t(", "), ...eq, k.t(".")];
     return [k.t("Therefore "), ...eq, k.t(".")];
   },
-  conclusion: (c, k) =>
-    c.kind === "equilateral"
-      ? [k.t("Therefore the triangle "), k.ref(c.vertices.join("")), k.t(" is equilateral.")]
-      : c.kind === "placedEqual"
-        ? [
-            k.t("Therefore at the given point "), k.ref(c.point), k.t(" the straight line "), k.ref(c.segment),
-            k.t(" is placed equal to "), k.ref(c.equalTo), k.t("."),
-          ]
-        : c.kind === "cutOff"
+  conclusion(c, k) {
+    switch (c.kind) {
+      case "equilateral":
+        return [k.t("Therefore the triangle "), k.ref(c.vertices.join("")), k.t(" is equilateral.")];
+      case "placedEqual":
+        return [
+          k.t("Therefore at the given point "), k.ref(c.point), k.t(" the straight line "), k.ref(c.segment),
+          k.t(" is placed equal to "), k.ref(c.equalTo), k.t("."),
+        ];
+      case "cutOff":
+        return [
+          k.t("Therefore from "), k.ref(c.from), k.t(" the greater "), k.ref(c.segment),
+          k.t(" has been cut off equal to "), k.ref(c.equalTo), k.t(" the less."),
+        ];
+      case "bisectedAngle":
+        return [
+          k.t("Therefore the given rectilineal angle "), k.ref(c.angle, angleName(c.angle)), k.t(" has been bisected by the straight line "),
+          k.ref(c.by), k.t("."),
+        ];
+      case "bisectedLine":
+        return [k.t("Therefore the given finite straight line "), k.ref(c.segment), k.t(" has been bisected at "), k.ref(c.at), k.t(".")];
+      case "congruent":
+        return [
+          k.t("Therefore the base "), k.ref(c.base[0]), k.t(" is equal to the base "), k.ref(c.base[1]), k.t(", the triangle "),
+          k.ref(c.triangles[0]), k.t(" to the triangle "), k.ref(c.triangles[1]), k.t(", and the remaining angles to the remaining angles, "),
+          ...k.list(c.angles.map(([x, y]) => [...euclid.angle(x, k), k.t(" to "), ...euclid.angle(y, k)])), k.t("."),
+        ];
+      case "equalAngles":
+        return [k.t("Therefore "), ...euclid.angle(c.angles[0], k), k.t(" is equal to "), ...euclid.angle(c.angles[1], k), k.t(".")];
+      case "perpendicular": {
+        // I.11: "… at right angles to the given straight line AB from the given point C on it."
+        // I.12: "… perpendicular to the given infinite straight line AB from the given point C which is not on it."
+        const from = footGiven(c, k) ? c.foot : otherEnd(c, k);
+        return footGiven(c, k)
           ? [
-              k.t("Therefore from "), k.ref(c.from), k.t(" the greater "), k.ref(c.segment),
-              k.t(" has been cut off equal to "), k.ref(c.equalTo), k.t(" the less."),
+              k.t("Therefore the straight line "), k.ref(c.line), k.t(" has been drawn at right angles to the given straight line "), k.ref(c.to),
+              k.t(" from the given point "), k.ref(from), k.t(" on it."),
             ]
-          : c.kind === "bisectedAngle"
-            ? [
-                k.t("Therefore the given rectilineal angle "), k.ref(c.angle, angleName(c.angle)), k.t(" has been bisected by the straight line "),
-                k.ref(c.by), k.t("."),
-              ]
-            : c.kind === "bisectedLine"
-              ? [k.t("Therefore the given finite straight line "), k.ref(c.segment), k.t(" has been bisected at "), k.ref(c.at), k.t(".")]
-              : [
-                  k.t("Therefore the base "), k.ref(c.base[0]), k.t(" is equal to the base "), k.ref(c.base[1]), k.t(", the triangle "),
-                  k.ref(c.triangles[0]), k.t(" to the triangle "), k.ref(c.triangles[1]), k.t(", and the remaining angles to the remaining angles, "),
-                  ...k.list(c.angles.map(([x, y]) => [...euclid.angle(x, k), k.t(" to "), ...euclid.angle(y, k)])), k.t("."),
-                ],
+          : [
+              k.t("Therefore "), k.ref(c.line), k.t(" has been drawn perpendicular to the given infinite straight line "), k.ref(c.to),
+              k.t(" from the given point "), k.ref(from), k.t(" which is not on it."),
+            ];
+      }
+    }
+  },
 };
 
 // ---- Modern --------------------------------------------------------------------------
@@ -334,18 +384,28 @@ const choiceWords = (p: MeetPoint, k: Kit): Run[] =>
     }),
   );
 
+/** Modern statements, where the one said from the conclusion's kind is not enough. */
+const MODERN: Record<string, string> = {
+  "I.8": "If two triangles have their three sides equal, the angles between equal sides are equal.",
+  "I.11": "Draw the perpendicular to a given line at a given point on it.",
+  "I.12": "Draw the perpendicular to a given line from a given point not on it.",
+};
+
 export const modern: Wording = {
   id: "modern",
   label: "Modern",
   statement: (model) =>
-    ({
+    MODERN[model.id] ??
+    {
       equilateral: "Construct an equilateral triangle on a given segment.",
       placedEqual: "From a given point, construct a segment equal to a given segment.",
       cutOff: "Given two segments, cut off from the longer a segment equal to the shorter.",
       bisectedAngle: "Bisect a given angle.",
       bisectedLine: "Bisect a given segment.",
       congruent: "If two triangles have two sides and the angle between them equal, the third sides are equal and so are the other two angles.",
-    })[model.conclusion.kind],
+      equalAngles: "If two triangles have their three sides equal, their angles are equal.",
+      perpendicular: "Draw a line perpendicular to a given line.",
+    }[model.conclusion.kind],
   close: () => "∎",
   angle: (id, k) => [k.ref(id, ANGLE + angleName(id))],
 
@@ -422,6 +482,14 @@ export const modern: Wording = {
   coincide(step, k) {
     const [a, b] = step.what;
     const g = step.grounds;
+    // "A lands on D: BA = ED and CA = FD, and on one side of EF only one point is that far from E and F."
+    if (g.kind === "apex") {
+      const [b0, b1] = [...g.base];
+      return [
+        k.ref(a), k.t(" lands on "), k.ref(b), k.t(": "), ...k.eq(g.sides[0], g.written[0]), k.t(" and "), ...k.eq(g.sides[1], g.written[1]),
+        k.t(", and on one side of "), k.ref(g.base), k.t(" only one point is that far from "), k.ref(b0), k.t(" and "), k.ref(b1), k.t("."),
+      ];
+    }
     // "B lands on E, since AB = DE."
     if (a.length === 1) return [k.ref(a), k.t(" lands on "), k.ref(b), k.t(", since "), ...(g.kind === "equal" ? k.eq(g.fact, g.written) : []), k.t(".")];
     // "BC lies on EF: only one straight line joins two points."
@@ -459,21 +527,32 @@ export const modern: Wording = {
     }
     return [k.t("So "), ...eq, k.t(".")];
   },
-  conclusion: (c, k) =>
-    c.kind === "equilateral"
-      ? [k.t("Hence the triangle "), k.ref(c.vertices.join("")), k.t(" is equilateral.")]
-      : c.kind === "placedEqual"
-        ? [k.t("Hence the segment "), k.ref(c.segment), k.t(", from "), k.ref(c.point), k.t(", is equal to "), k.ref(c.equalTo), k.t(".")]
-        : c.kind === "cutOff"
-          ? [k.t("Hence "), k.ref(c.segment), k.t(", cut off from "), k.ref(c.from), k.t(", is equal to "), k.ref(c.equalTo), k.t(".")]
-          : c.kind === "bisectedAngle"
-            ? [k.t("Hence "), k.ref(c.by), k.t(" bisects "), ...modern.angle(c.angle, k), k.t(".")]
-            : c.kind === "bisectedLine"
-              ? [k.t("Hence "), k.ref(c.at), k.t(" is the midpoint of "), k.ref(c.segment), k.t(".")]
-              : [
-                  k.t("Hence "), ...k.list([k.eq({ kind: "eq", left: c.base[0], right: c.base[1] }), ...c.angles.map(([x, y]) => k.eq({ kind: "eq", left: x, right: y }))]),
-                  k.t(": the triangles are congruent."),
-                ],
+  conclusion(c, k) {
+    switch (c.kind) {
+      case "equilateral":
+        return [k.t("Hence the triangle "), k.ref(c.vertices.join("")), k.t(" is equilateral.")];
+      case "placedEqual":
+        return [k.t("Hence the segment "), k.ref(c.segment), k.t(", from "), k.ref(c.point), k.t(", is equal to "), k.ref(c.equalTo), k.t(".")];
+      case "cutOff":
+        return [k.t("Hence "), k.ref(c.segment), k.t(", cut off from "), k.ref(c.from), k.t(", is equal to "), k.ref(c.equalTo), k.t(".")];
+      case "bisectedAngle":
+        return [k.t("Hence "), k.ref(c.by), k.t(" bisects "), ...modern.angle(c.angle, k), k.t(".")];
+      case "bisectedLine":
+        return [k.t("Hence "), k.ref(c.at), k.t(" is the midpoint of "), k.ref(c.segment), k.t(".")];
+      case "congruent":
+        return [
+          k.t("Hence "), ...k.list([k.eq({ kind: "eq", left: c.base[0], right: c.base[1] }), ...c.angles.map(([x, y]) => k.eq({ kind: "eq", left: x, right: y }))]),
+          k.t(": the triangles are congruent."),
+        ];
+      case "equalAngles":
+        return [k.t("Hence "), ...k.eq({ kind: "eq", left: c.angles[0], right: c.angles[1] }), k.t(".")];
+      case "perpendicular":
+        // "Hence CF is perpendicular to AB at C." / "Hence CH, from C, is perpendicular to AB."
+        return footGiven(c, k)
+          ? [k.t("Hence "), k.ref(c.line), k.t(" is perpendicular to "), k.ref(c.to), k.t(" at "), k.ref(c.foot), k.t(".")]
+          : [k.t("Hence "), k.ref(c.line), k.t(", from "), k.ref(otherEnd(c, k)), k.t(", is perpendicular to "), k.ref(c.to), k.t(".")];
+    }
+  },
 };
 
 export const WORDINGS = { euclid, modern } as const;
