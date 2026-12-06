@@ -759,7 +759,12 @@ export const euclid: Wording = {
       case "equalAngles": {
         // Named as the author wrote the conclusion (I.15: AEC, not CEA), or else as where it was shown.
         const w = c.written ?? k.shown({ kind: "eq", left: c.angles[0], right: c.angles[1] });
-        return [k.t("Therefore "), ...k.magnitude(c.angles[0], w?.[0]), k.t(" is equal to "), ...k.magnitude(c.angles[1], w?.[1]), k.t(".")];
+        // "… and the angle FBC to the angle GCB" (I.5, under the base).
+        const more = (c.also ?? []).flatMap((a) => {
+          const v = a.written ?? k.shown({ kind: "eq", left: a.angles[0], right: a.angles[1] });
+          return [k.t(", and "), ...k.magnitude(a.angles[0], v?.[0]), k.t(" to "), ...k.magnitude(a.angles[1], v?.[1])];
+        });
+        return [k.t("Therefore "), ...k.magnitude(c.angles[0], w?.[0]), k.t(" is equal to "), ...k.magnitude(c.angles[1], w?.[1]), ...more, k.t(".")];
       }
       case "angleSum":
         return [k.t("Therefore "), ...euclid.sum(c.angles, k), k.t(" are equal to two right angles.")];
@@ -1170,7 +1175,11 @@ export const modern: Wording = {
           k.t(": the triangles are congruent."),
         ];
       case "equalAngles":
-        return [k.t("Hence "), ...k.eq({ kind: "eq", left: c.angles[0], right: c.angles[1] }, c.written), k.t(".")];
+        return [
+          k.t("Hence "),
+          ...k.list([c, ...(c.also ?? [])].map((a) => k.eq({ kind: "eq", left: a.angles[0], right: a.angles[1] }, a.written))),
+          k.t("."),
+        ];
       case "angleSum":
         return [k.t("Hence "), ...modern.sum(c.angles, k), k.t(" = 180°.")];
       case "perpendicular":

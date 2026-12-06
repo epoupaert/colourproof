@@ -543,6 +543,8 @@ export interface EqualAngles {
   angles: [string, string];
   /** The angles as the author wrote them ("AEC" for ∠CEA), where that differs from their ids. */
   written?: [string, string];
+  /** Other angles concluded equal with them (I.5's FBC and GCB, under the base). */
+  also?: { angles: [string, string]; written?: [string, string] }[];
 }
 
 /**

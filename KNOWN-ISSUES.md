@@ -14,8 +14,8 @@ Strike an item when it is fixed, with the commit.
    - I.14: "nor any other line than BD" is not written.
 
    Faithful to the text, but a reader who drags the figure cannot see the other cases.
-2. **I.5 proves only the base angles.** Its second half, the angles under the base, is not concluded.
-   Nothing cites it yet.
+2. ~~**I.5 proves only the base angles.**~~ Fixed: it concludes the angles under the base too
+   ("and the angle FBC to the angle GCB"); `concludes` takes further equal angle pairs.
 
 ## Names that differ from Heath
 

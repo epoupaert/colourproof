@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { atRandom, by, CN, eq, extend, point, Post, Prop, proof, segment, triangle } from "../src/api";
+import { angle, atRandom, by, CN, eq, extend, point, Post, Prop, proof, segment, triangle } from "../src/api";
 import { dist, type Vec } from "../src/geometry";
 import { evaluate } from "../src/model";
 import { eyebrow, plain, prose } from "../src/prose";
@@ -65,9 +65,15 @@ describe("I.5", () => {
     expect(() => shown().claim(eq("ABF", "ACG"), by(CN[3]))).toThrow(/no equals taken from equals/);
   });
 
-  it("concludes the base angles equal, a theorem", () => {
-    expect(I5.conclusion).toEqual({ kind: "equalAngles", angles: ["∠ABC", "∠ACB"] });
+  it("concludes the base angles equal, and those under the base, a theorem", () => {
+    expect(I5.conclusion).toEqual({ kind: "equalAngles", angles: ["∠ABC", "∠ACB"], also: [{ angles: ["∠FBC", "∠GCB"] }] });
     expect(eyebrow(I5)).toBe("Book I · Proposition 5 · Theorem");
+    // The angles under the base are concluded only once the proof has drawn and shown them.
+    expect(() =>
+      joined()
+        .claim(eq("FC", "GB"), by(Prop[4]))
+        .concludes(angle("A", "B", "C").equals("ACB"), angle("F", "B", "C").equals("GCB")),
+    ).toThrow(/there is no angle FBC/);
   });
 
   it("reads as Heath writes it, and in modern words", () => {
@@ -87,10 +93,10 @@ describe("I.5", () => {
       "Since the angle ABG = the angle ACF and the angle CBG = the angle BCF, the angle ABC = the angle ACB.",
     ]);
     expect(p.steps.map((s) => s.chip.label)).toEqual(["Given", "Post. 2", "Any point", "I.3", "Post. 1", "I.4", "I.4", "I.4", "C.N. 3", "I.4", "I.4", "C.N. 3"]);
-    expect(plain(p.conclusion)).toBe("Therefore the angle ABC is equal to the angle ACB.");
+    expect(plain(p.conclusion)).toBe("Therefore the angle ABC is equal to the angle ACB, and the angle FBC to the angle GCB.");
     const now = prose(I5, modern);
     expect(plain(now.steps[0].runs)).toBe("Let ABC be a triangle with AB = AC.");
     expect(plain(now.steps[5].runs)).toBe("Triangles FAC and GAB have AF = AG, AC = AB and ∠FAC in common, so FC = GB.");
-    expect(plain(now.conclusion)).toBe("Hence ∠ABC = ∠ACB.");
+    expect(plain(now.conclusion)).toBe("Hence ∠ABC = ∠ACB and ∠FBC = ∠GCB.");
   });
 });

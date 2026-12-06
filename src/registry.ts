@@ -105,7 +105,7 @@ function capabilitiesOf(proof: ProofModel): Capabilities {
   } else if (c.kind === "equalAngles") {
     // A theorem: it builds nothing, and establishes the two angles equal.
     gives = { kind: c.kind, points: [], objects: [] };
-    facts = [{ kind: "eq", left: c.angles[0], right: c.angles[1] }];
+    facts = [c.angles, ...(c.also ?? []).map((a) => a.angles)].map(([left, right]) => ({ kind: "eq", left, right }));
   } else if (c.kind === "equalSides") {
     // A theorem: it builds nothing, and establishes the two sides equal.
     gives = { kind: c.kind, points: [], objects: [] };

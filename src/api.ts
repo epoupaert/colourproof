@@ -1875,7 +1875,9 @@ class ProofBuilder {
    * What the proof establishes, and the finished model: `triangle("A", "B", "C").equilateral()`,
    * or `segment("A", "L").from("A").equals("BC")`.
    */
-  concludes(what: TriangleSpec | SegmentSpec | AngleSpec | Equality | Unequal | Straight | { kind: "onlyOne"; point: string }): ProofModel {
+  /** `also`: further angles concluded equal with the first two (I.5's angles under the base). */
+  concludes(what: TriangleSpec | SegmentSpec | AngleSpec | Equality | Unequal | Straight | { kind: "onlyOne"; point: string }, ...also: AngleSpec[]): ProofModel {
+    if (also.length && !(what instanceof AngleSpec && what.equalTo)) throw new Error("concludes: only angles equal can be concluded with others");
     let conclusion: Conclusion;
     const facts = this.established();
     const scene = this.scene();
@@ -1939,13 +1941,18 @@ class ProofBuilder {
       conclusion = { kind: "angleSum", angles: [x, y], standing: this.lineOrPart(common + vertex, this.steps.length - 1).id, on } satisfies AngleSum;
     } else if (what instanceof AngleSpec && what.equalTo) {
       // "The angle BAC is equal to the angle EDF": shown so.
-      const [x, y] = [this.findAngle(what.name), this.findAngle(what.equalTo)];
-      if (!x || !y) throw new Error(`concludes: there is no angle ${x ? what.equalTo : what.name}`);
-      if (!facts.some((f) => (f.left === x && f.right === y) || (f.left === y && f.right === x))) {
-        throw new Error(`concludes: the angles ${what.name} and ${what.equalTo} are not shown equal`);
-      }
-      const written: [string, string] = [what.name, what.equalTo];
-      conclusion = { kind: "equalAngles", angles: [x, y], ...(written.join() !== [x, y].map((a) => a.slice(1)).join() ? { written } : {}) } satisfies EqualAngles;
+      const pair = (a: AngleSpec) => {
+        const [x, y] = [this.findAngle(a.name), this.findAngle(a.equalTo!)];
+        if (!x || !y) throw new Error(`concludes: there is no angle ${x ? a.equalTo : a.name}`);
+        if (!facts.some((f) => (f.left === x && f.right === y) || (f.left === y && f.right === x))) {
+          throw new Error(`concludes: the angles ${a.name} and ${a.equalTo} are not shown equal`);
+        }
+        const written: [string, string] = [a.name, a.equalTo!];
+        return { angles: [x, y] as [string, string], ...(written.join() !== [x, y].map((n) => n.slice(1)).join() ? { written } : {}) };
+      };
+      if (also.some((a) => !a.equalTo)) throw new Error("concludes: name each further pair, e.g. angle(\"F\", \"B\", \"C\").equals(\"GCB\")");
+      const more = also.map(pair);
+      conclusion = { kind: "equalAngles", ...pair(what), ...(more.length ? { also: more } : {}) } satisfies EqualAngles;
     } else if (what instanceof AngleSpec) {
       // "The angle BAC has been bisected by AF": two angles shown equal, each between AF and an arm.
       const whole = this.findAngle(what.name);

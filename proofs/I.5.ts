@@ -15,4 +15,4 @@ export default proof("I.5", { title: "Base angles of an isosceles triangle" })
   .claim(eq("FBC", "GCB"), by(Prop[4]))
   .claim(eq("BCF", "CBG"), by(Prop[4]))
   .claim(eq("ABC", "ACB"), by(CN[3]))
-  .concludes(angle("A", "B", "C").equals("ACB"));
+  .concludes(angle("A", "B", "C").equals("ACB"), angle("F", "B", "C").equals("GCB"));
