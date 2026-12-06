@@ -39,7 +39,8 @@ Strike an item when it is fixed, with the commit.
 7. ~~**I.6's conclusion lights AB and AC in different colours,** though it shows them equal.~~
    Fixed: from the conclusion on, what it alone shows equal shares a colour; during the case AC
    stays ink, as AB is supposed the greater. Other conclusions state equalities a step claims.
-8. **I.5's given triangle is grey when dimmed,** not the paper tint used elsewhere.
+8. ~~**I.5's given triangle is grey when dimmed,** not the paper tint used elsewhere.~~ Fixed: the
+   dimmed opacity for fills was higher than a given triangle's own faint tint, so dimming darkened it.
 9. **A point placed for a case cannot be dragged during the case** (I.14's D, I.6's A, I.7's D).
    The true points drag, and the false figure follows them.
 
@@ -61,3 +62,4 @@ Strike an item when it is fixed, with the commit.
 15. ~~**A sheet names lines by id, not as the caller wrote them:** I.6's I.3 sheet reads "construct
     the segment BE equal to CA" and "Hence BD, cut off from AB, is equal to CA", where I.6 writes AC.~~ Fixed: a line of the caller's
     is named on the sheet as the caller wrote it for the call.
+16. **I.5's statement view shows F's grey drag handle,** at F's place, before F is taken.

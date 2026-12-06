@@ -368,6 +368,8 @@ a.next:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 .is-dim { opacity: 0.22; }
 .fig-fill { transition: opacity 0.5s; }
 .fig-fill.is-dim { opacity: 0.12; }
+/* A given triangle's faint ink tint fades further when dimmed, not darker (0.05 undimmed). */
+.fig-fill.fill-ink.is-dim { opacity: 0.025; }
 .fig-angle { transition: opacity 0.4s; }
 .fig-angle.is-dim { opacity: 0.18; }
 .layer-angles > .is-lit { stroke: var(--ink); stroke-width: 1.5; }
