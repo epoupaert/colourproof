@@ -62,4 +62,3 @@ Strike an item when it is fixed, with the commit.
 15. ~~**A sheet names lines by id, not as the caller wrote them:** I.6's I.3 sheet reads "construct
     the segment BE equal to CA" and "Hence BD, cut off from AB, is equal to CA", where I.6 writes AC.~~ Fixed: a line of the caller's
     is named on the sheet as the caller wrote it for the call.
-16. **I.5's statement view shows F's grey drag handle,** at F's place, before F is taken.
