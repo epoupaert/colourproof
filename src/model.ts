@@ -107,6 +107,11 @@ export interface Extension extends Base {
   kind: "extension";
   from: string;
   through: string;
+  /**
+   * How far it is produced past `through`, in lengths of from → through, when the author says
+   * (I.5's BD); otherwise just past the last point found on it (I.2's DE).
+   */
+  reach?: number;
 }
 /** The named end of a produced line (E in "produce DA to E"); placed past the last point on the line. */
 export interface LineEnd extends Base {
@@ -512,9 +517,9 @@ export const angleSize = (s: { v: Vec; a: Vec; b: Vec }): number => {
   return Math.abs(Math.atan2(Math.sin(d), Math.cos(d)));
 };
 
-/** A line's length or an angle's size, on a figure; NaN for anything else. */
+/** A line's length (a produced line's, to its end) or an angle's size, on a figure; NaN for anything else. */
 export const measure = (s: Shape | null | undefined): number =>
-  s?.kind === "segment" ? dist(s.a, s.b) : s?.kind === "angle" ? angleSize(s) : NaN;
+  s?.kind === "segment" ? dist(s.a, s.b) : s?.kind === "ray" ? dist(s.a, s.end) : s?.kind === "angle" ? angleSize(s) : NaN;
 
 /** Whether a hypothesis holds on a figure (a line that cannot be built holds nothing). */
 export function holds(h: Greater, scene: Scene): boolean {
@@ -758,8 +763,8 @@ export function evaluate(
       case "extension": {
         const a = pt(o.from);
         const b = pt(o.through);
-        // The end is set below, once the points lying on the line are known.
-        scene.set(o.id, a && b && dist(a, b) > 1e-9 ? { kind: "ray", a, b, end: b } : null);
+        // The end is set below, once the points lying on the line are known; produced so far, it is set now.
+        scene.set(o.id, a && b && dist(a, b) > 1e-9 ? { kind: "ray", a, b, end: o.reach !== undefined ? add(b, scale(sub(b, a), o.reach)) : b } : null);
         break;
       }
       case "call": {
@@ -782,8 +787,13 @@ export function evaluate(
       case "result":
         scene.set(o.id, scene.get(`${o.call}/${o.of}`) ?? null);
         break;
-      case "end":
-        break; // below
+      case "end": {
+        // Produced so far (I.5's D): placed now, so a point can be taken on it.
+        const ray = scene.get(o.line);
+        const line = model.objects.find((x) => x.id === o.line);
+        if (line?.kind === "extension" && line.reach !== undefined) scene.set(o.id, ray?.kind === "ray" ? { kind: "point", p: ray.end } : null);
+        break; // otherwise below
+      }
     }
   }
 
@@ -795,7 +805,8 @@ export function evaluate(
     const u = scale(sub(ray.b, ray.a), 1 / dist(ray.a, ray.b));
     const onLine = [o.through, ...model.objects.filter((p) => p.kind === "meet" && p.on.includes(o.id)).map((p) => p.id)];
     const tMax = Math.max(...onLine.map(pt).map((p) => (p ? (p.x - ray.a.x) * u.x + (p.y - ray.a.y) * u.y : 0)));
-    ray.end = add(ray.a, scale(u, tMax + LINE_OVERSHOOT));
+    const produced = o.reach !== undefined ? dist(ray.a, ray.b) * (1 + o.reach) : -Infinity;
+    ray.end = add(ray.a, scale(u, Math.max(tMax + LINE_OVERSHOOT, produced)));
   }
   for (const o of model.objects) {
     if (o.kind !== "end") continue;

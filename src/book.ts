@@ -20,7 +20,6 @@ export const BOOK_I = {
   ] satisfies Section[],
   /** Titles of the propositions not built yet. */
   toCome: {
-    5: "Base angles of an isosceles triangle",
     6: "Equal angles, equal sides",
     7: "Only one triangle on a base",
     14: "Two angles that make a straight line",

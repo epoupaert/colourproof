@@ -79,14 +79,24 @@ export function tones(model: ProofModel): Map<string, Tone> {
   );
   // Right angles shown so together (I.13's CBE, EBD) are a pair too.
   for (const s of model.steps) if (s.kind === "right") pairs.push({ kind: "eq", left: s.angles[0], right: s.angles[1] });
+  // Colours in turn, skipping one an angle at the same vertex already has, where another is free:
+  // two angles side by side in one colour would read as one (I.5's FBC and CBG at B).
+  const vertexOf = new Map(model.objects.flatMap((o) => (o.kind === "angle" ? [[o.id, o.vertex] as const] : [])));
   let next = 0;
+  const toneFor = (ids: string[]) => {
+    const near = new Set([...result].filter(([id]) => angles.has(id) && ids.some((x) => vertexOf.get(x) === vertexOf.get(id))).map(([, t]) => t));
+    const free = [...ANGLE_TONES.keys()].map((i) => (next + i) % ANGLE_TONES.length).find((i) => !near.has(ANGLE_TONES[i]));
+    const i = free ?? next % ANGLE_TONES.length;
+    next = i + 1;
+    return ANGLE_TONES[i];
+  };
   for (const p of pairs) {
     if (!angles.has(p.left) || !angles.has(p.right) || result.has(p.left)) continue;
-    const t = ANGLE_TONES[next++ % ANGLE_TONES.length];
+    const t = toneFor([p.left, p.right]);
     result.set(p.left, t).set(p.right, t);
   }
   // Every other angle a colour of its own, in turn, so that angles taken together (I.13) tell apart.
-  for (const id of angles) if (!result.has(id)) result.set(id, ANGLE_TONES[next++ % ANGLE_TONES.length]);
+  for (const id of angles) if (!result.has(id)) result.set(id, toneFor([id]));
   for (const h of callInternals(model)) if (h.kind === "angle") result.set(h.id, "alpha");
   return result;
 }

@@ -215,6 +215,9 @@ const HEATH: Record<string, string> = {
   "I.12": "To a given infinite straight line, from a given point which is not on it, to draw a perpendicular straight line.",
   "I.13": "If a straight line set up on a straight line make angles, it will make either two right angles or angles equal to two right angles.",
   "I.15": "If two straight lines cut one another, they make the vertical angles equal to one another.",
+  "I.5":
+    "In isosceles triangles the angles at the base are equal to one another, and, if the equal straight lines be " +
+    "produced further, the angles under the base will be equal to one another.",
 };
 
 /** The common notions whose statement replaces "since …" in a claim. */
@@ -258,8 +261,16 @@ export const euclid: Wording = {
         k.ref(c.from), k.t(" be the greater of them."),
       ];
     }
-    // "Let ABC, DEF be two triangles having AB = DE, AC = DF, and the angle BAC = the angle EDF."
+    // "Let ABC be an isosceles triangle having the side AB equal to the side AC."
     const conditions = k.model.steps[0].kind === "given" ? k.model.steps[0].conditions : undefined;
+    if (conditions?.length === 1 && objects.length === 1 && objects[0].kind === "triangle") {
+      const [l, r] = writtenOf(k, 0) ?? [conditions[0].left, conditions[0].right];
+      return [
+        k.t("Let "), k.ref(objects[0].id), k.t(" be an isosceles triangle having the side "), k.ref(conditions[0].left, l),
+        k.t(" equal to the side "), k.ref(conditions[0].right, r), k.t("."),
+      ];
+    }
+    // "Let ABC, DEF be two triangles having AB = DE, AC = DF, and the angle BAC = the angle EDF."
     if (conditions && objects.every((o) => o.kind === "triangle")) {
       return [
         k.t("Let "), ...k.list(objects.map((o) => [k.ref(o.id)])).map((r) => ("text" in r && r.text === " and " ? k.t(", ") : r)),
@@ -387,10 +398,15 @@ export const euclid: Wording = {
       const { sides, base } = sidesOf(g);
       const said = (s: { e: Equality; written: [string, string] }) =>
         s.e.left === s.e.right ? [k.ref(s.e.left, s.written[0]), k.t(" is common")] : k.eq(s.e, s.written);
+      // "… and the angle FAC is common" (I.5: one angle of both triangles).
       const last = base
         ? [k.t("the base "), ...k.eq(base.e, base.written).flatMap((r, i) => (i === 2 ? [k.t("the base "), r] : [r]))]
-        : k.eq(g.angle!);
-      const result = base ? eq : [k.t("the base "), ...eq.flatMap((r, i) => (i === 2 ? [k.t("the base "), r] : [r]))];
+        : g.angle!.left === g.angle!.right
+          ? [...euclid.angle(g.angle!.left, k), k.t(" is common")]
+          : k.eq(g.angle!);
+      // What I.4 shows of the bases: "the base FC = the base GB"; of angles, as they are.
+      const bases = !base && k.byId.get(step.claim.left)?.kind === "segment";
+      const result = bases ? [k.t("the base "), ...eq.flatMap((r, i) => (i === 2 ? [k.t("the base "), r] : [r]))] : eq;
       return [k.t("Since "), ...said(sides[0]), k.t(", "), ...said(sides[1]), k.t(", and "), ...last, k.t(", "), ...result, k.t(".")];
     }
     // "Since the angle CBE = the angles CBA, ABE, let the angle EBD be added to each; therefore …"
@@ -503,6 +519,7 @@ const MODERN: Record<string, string> = {
   "I.11": "Draw the perpendicular to a given line at a given point on it.",
   "I.12": "Draw the perpendicular to a given line from a given point not on it.",
   "I.15": "Where two lines cross, the opposite angles are equal.",
+  "I.5": "In a triangle with two equal sides, the angles opposite them are equal.",
 };
 
 export const modern: Wording = {
@@ -534,8 +551,11 @@ export const modern: Wording = {
     // "Let AB and CF be segments, AB the longer."
     const c = k.model.conclusion;
     if (c.kind === "cutOff") return [k.t("Let "), ...k.refs(objects.map((o) => o.id)), k.t(" be segments, "), k.ref(c.from), k.t(" the longer.")];
-    // "Let ABC and DEF be triangles with AB = DE, AC = DF and ∠BAC = ∠EDF."
+    // "Let ABC and DEF be triangles with AB = DE, AC = DF and ∠BAC = ∠EDF." / "Let ABC be a triangle with AB = AC."
     const conditions = k.model.steps[0].kind === "given" ? k.model.steps[0].conditions : undefined;
+    if (conditions?.length === 1 && objects.length === 1 && objects[0].kind === "triangle") {
+      return [k.t("Let "), k.ref(objects[0].id), k.t(" be a triangle with "), ...k.eq(conditions[0], writtenOf(k, 0)), k.t(".")];
+    }
     if (conditions && objects.every((o) => o.kind === "triangle")) {
       return [k.t("Let "), ...k.refs(objects.map((o) => o.id)), k.t(" be triangles with "), ...k.list(conditions.map((c, i) => k.eq(c, writtenOf(k, i)))), k.t(".")];
     }
@@ -651,7 +671,7 @@ export const modern: Wording = {
       const { sides, base } = sidesOf(g);
       const said = (s: { e: Equality; written: [string, string] }) =>
         s.e.left === s.e.right ? [k.ref(s.e.left, s.written[0]), k.t(" in common")] : k.eq(s.e, s.written);
-      const last = base ? k.eq(base.e, base.written) : k.eq(g.angle!);
+      const last = base ? k.eq(base.e, base.written) : g.angle!.left === g.angle!.right ? [...modern.angle(g.angle!.left, k), k.t(" in common")] : k.eq(g.angle!);
       return [
         k.t("Triangles "), { text: g.triangles[0], points: true }, k.t(" and "), { text: g.triangles[1], points: true }, k.t(" have "),
         ...said(sides[0]), k.t(", "), ...said(sides[1]), k.t(" and "), ...last, k.t(", so "), ...eq, k.t("."),

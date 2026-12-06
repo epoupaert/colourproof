@@ -897,8 +897,10 @@ class ProofBuilder {
     const shared = (p: string) => renaming[p] !== undefined && !renaming[p].includes("/");
     for (const o of proof.objects) {
       if (renaming[o.id]) continue;
-      const seg = o.kind === "segment" && o.ends.every(shared) ? this.findSegment(o.ends.map(n).join("")) : undefined;
-      renaming[o.id] = seg?.id ?? n(o.id);
+      // A line here, or a line produced here that runs between them (I.5's AE).
+      const ends = o.kind === "segment" && o.ends.every(shared) ? o.ends.map(n) : undefined;
+      const produced = ends && this.objects.find((x) => x.kind === "extension" && [x.from, this.endOf(x.id)].sort().join("") === [...ends].sort().join(""));
+      renaming[o.id] = (ends && this.findSegment(ends.join(""))?.id) ?? produced?.id ?? n(o.id);
     }
     this.steps.push({ kind: "apply", proof, renaming, names: {}, objects: created, justification: { kind: "by", ref: proof.id } });
     // What it requires must hold here, on the figure as placed (I.9: AD shorter than AC, for I.3).
@@ -1119,6 +1121,17 @@ class ProofBuilder {
           }
         }
       }
+      // Angles: the whole made of the part and the remainder (ABG of CBG and ABC).
+      if (this.find(eq.left)?.kind === "angle") {
+        for (const whole of facts) for (const [w1, w2] of both(whole)) {
+          for (const part of facts) for (const [p1, p2] of both(part)) {
+            if (part === whole) continue;
+            if (sums.composes(w1, [p1, eq.left]) && sums.composes(w2, [p2, eq.right])) {
+              return { kind: "equalities", facts: [{ kind: "eq", left: w1, right: w2 }, { kind: "eq", left: p1, right: p2 }] };
+            }
+          }
+        }
+      }
       throw new Error(`${claimed}: no equals taken from equals leave ${written[0]} and ${written[1]}`);
     }
 
@@ -1170,6 +1183,42 @@ class ProofBuilder {
       throw new Error(`${claimed}: the triangles ${a1}${v}${b1} and ${r.arms[0]}${w}${r.arms[1]} do not have their three sides equal`);
     }
 
+    // Two angles at one vertex, seen to be one angle (FAC and GAB, with F on AB and G on AC): one id.
+    const angleIds = (x: string, y: string): [string, string] => {
+      const at = this.steps.length;
+      const first = this.findAngle(x) ?? this.addAngle(x, at);
+      const shape = this.angleShape(y, evaluate({ objects: this.objects }));
+      if (sameAngle(evaluate({ objects: this.objects }).get(first), shape)) return [first, first];
+      return [first, this.findAngle(y) ?? this.addAngle(y, at)];
+    };
+
+    // I.4, for angles (ACF = ABG): the triangles they are angles of, compared at another vertex,
+    // where two sides and the angle between are equal; the claimed angles are opposite the same sides.
+    if (this.find(eq.left)?.kind === "angle") {
+      const [l, r] = [this.find(eq.left), this.find(eq.right)] as Angle[];
+      const found: { triangles: [string, string]; at: string; vertex: [number, number] }[] = [];
+      for (const arms of [r.arms, [...r.arms].reverse()]) {
+        const [t1, t2] = [[l.vertex, ...l.arms], [r.vertex, ...arms]];
+        for (const [i, j] of [[1, 2], [2, 1]]) {
+          const s1 = side(t1[i], t1[j], t2[i], t2[j]);
+          const s2 = side(t1[i], t1[0], t2[i], t2[0]);
+          const [x, y] = [angleOf(t1[i], t1[j], t1[0]), angleOf(t2[i], t2[j], t2[0])];
+          if (s1 && s2 && same.equalAngles(x, y)) found.push({ triangles: [t1[j] + t1[i] + t1[0], t2[j] + t2[i] + t2[0]], at: t1[i], vertex: [i, j] });
+        }
+      }
+      // "And the remaining angles to the remaining angles": the triangles just compared, at the same vertex, if they serve.
+      const last = this.steps.at(-1);
+      const before = last?.kind === "claim" && last.grounds?.kind === "triangles" && !last.grounds.base ? last.grounds.triangles[0][1] : undefined;
+      const pick = found.find((f) => f.at === before) ?? found[0];
+      if (pick) {
+        const [a1, v, b1] = [...pick.triangles[0]];
+        const [a2, w, b2] = [...pick.triangles[1]];
+        const [ax, ay] = angleIds(angleOf(v, a1, b1), angleOf(w, a2, b2));
+        return { kind: "triangles", triangles: pick.triangles, sides: [side(v, a1, w, a2)!, side(v, b1, w, b2)!], angle: { kind: "eq", left: ax, right: ay } };
+      }
+      throw new Error(`${claimed}: the triangles of ${written[0]} and ${written[1]} do not have two sides and the angle between equal`);
+    }
+
     // I.4: the claim is two bases; look for the vertex of each triangle opposite its base.
     const [l, r] = [this.segmentByName(eq.left), this.segmentByName(eq.right)];
     const points = this.objects.filter((o) => isPoint(o)).map((o) => o.id);
@@ -1182,12 +1231,12 @@ class ProofBuilder {
         if (!s1 || !s2) continue;
         const [x, y] = [angleOf(v, a1, b1), angleOf(w, a2, b2)];
         if (!same.equalAngles(x, y)) continue;
-        const angleIds = [x, y].map((n) => this.findAngle(n) ?? this.addAngle(n, this.steps.length)) as [string, string];
+        const [ax, ay] = angleIds(x, y);
         return {
           kind: "triangles",
           triangles: [a1 + v + b1, a2 + w + b2],
           sides: [s1, s2],
-          angle: { kind: "eq", left: angleIds[0], right: angleIds[1] },
+          angle: { kind: "eq", left: ax, right: ay },
         };
       }
     }
@@ -1473,13 +1522,22 @@ class ProofBuilder {
     const scene = evaluate({ objects: this.objects });
     const [p, q] = ends.map((e) => scene.get(e));
     const onLine = (x: Vec, s: Extract<Shape, { kind: "segment" }>) => Math.abs(dist(s.a, x) + dist(x, s.b) - dist(s.a, s.b)) < 1e-6 * dist(s.a, s.b);
+    // A produced line, from its first point to its end (I.5's AE), stands for itself as a line.
+    const produced = this.objects.find((o) => o.kind === "extension" && [o.from, this.endOf(o.id)].sort().join("") === [...ends].sort().join(""));
+    if (produced) return { kind: "segment" as const, id: produced.id, introducedAt: produced.introducedAt, ends: ends as [string, string] };
     const whole = this.objects.find((o) => {
-      const s = o.kind === "segment" && !o.overlay ? scene.get(o.id) : undefined;
-      return s?.kind === "segment" && p?.kind === "point" && q?.kind === "point" && onLine(p.p, s) && onLine(q.p, s);
+      const s = (o.kind === "segment" && !o.overlay) || o.kind === "extension" ? scene.get(o.id) : undefined;
+      const seg = s?.kind === "ray" ? { kind: "segment" as const, a: s.a, b: s.end } : s;
+      return seg?.kind === "segment" && p?.kind === "point" && q?.kind === "point" && onLine(p.p, seg) && onLine(q.p, seg);
     });
     if (!whole) throw new Error(`Unknown segment ${name}`);
     this.addOverlay(name, at);
     return this.segmentByName(name);
+  }
+
+  /** The named end of a produced line. */
+  private endOf(line: string): string | undefined {
+    return this.objects.find((o) => o.kind === "end" && o.line === line)?.id;
   }
 
   private addOverlay(name: string, at: number): string {
@@ -1515,7 +1573,19 @@ class ProofBuilder {
     this.expectPoint(e.from);
     this.expectPoint(e.through);
     const id = e.from + e.end;
-    this.add({ kind: "extension", id, introducedAt: at, from: e.from, through: e.through });
+    // Produced as far as the layout puts its end, if it does (I.5's D), measured past `through`.
+    const pos = this.positions?.[e.end];
+    let reach: number | undefined;
+    if (pos) {
+      const scene = evaluate({ objects: this.objects });
+      const [a, b] = [e.from, e.through].map((x) => scene.get(x));
+      if (a?.kind !== "point" || b?.kind !== "point") throw new Error(`extend(${e.from}, ${e.through}): its points are not placed`);
+      const ab = { x: b.p.x - a.p.x, y: b.p.y - a.p.y };
+      const len2 = ab.x * ab.x + ab.y * ab.y;
+      reach = ((pos[0] - b.p.x) * ab.x + (pos[1] - b.p.y) * ab.y) / len2;
+      if (reach <= 0) throw new Error(`layout: ${e.end} is not beyond ${e.through}, on ${e.from}${e.through} produced`);
+    }
+    this.add({ kind: "extension", id, introducedAt: at, from: e.from, through: e.through, ...(reach !== undefined ? { reach } : {}) });
     this.add({ kind: "end", id: e.end, introducedAt: at, line: id });
     return id;
   }
