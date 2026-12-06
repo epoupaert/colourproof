@@ -238,7 +238,7 @@ export function createFigure(
   };
 
   const parts = new Map<string, Parts>();
-  // Angles shown right (Def. 10) are marked with a square corner, not an arc.
+  // Angles shown right (Def. 10) keep their wedge, marked with a small corner cut in the paper.
   const right = new Set(model.steps.flatMap((s) => (s.kind === "right" ? s.angles : [])));
   // This proof's objects, and what its calls build inside (drawn when a call is opened), labelled as named here.
   const internals = callInternals(model);
@@ -262,7 +262,11 @@ export function createFigure(
   }
   // Angles, as Byrne draws them: a coloured wedge at the vertex.
   for (const o of byKind("angle")) {
-    const shape = svg("path", { class: `fig-angle fill-${tone.get(o.id)}` }, wedges);
+    const shape = right.has(o.id) ? svg("g", { class: `fig-angle fill-${tone.get(o.id)}` }, wedges) : svg("path", { class: `fig-angle fill-${tone.get(o.id)}` }, wedges);
+    if (right.has(o.id)) {
+      svg("path", {}, shape);
+      svg("path", { class: "fig-right" }, shape);
+    }
     const hit = svg("path", { class: "fig-hit is-area" }, hitFills);
     hit.addEventListener("pointerenter", (e) => !dragging && e.pointerType === "mouse" && onHover(o.id));
     hit.addEventListener("pointerleave", () => !dragging && onHover(null));
@@ -598,9 +602,13 @@ export function createFigure(
             if (node) place(node, { points: s.pts.map((p) => `${p.x},${p.y}`).join(" ") });
           break;
         case "angle":
-          for (const node of [part.shape, part.hit]) {
-            if (node) place(node, { d: right.has(part.object) ? corner(s) : wedge(s, wedgeRadius(part.object, s, scene, view)) });
-          }
+          const d = wedge(s, wedgeRadius(part.object, s, scene, view));
+          if (right.has(part.object)) {
+            const [arc, mark] = [...part.shape.children] as SVGElement[];
+            place(arc, { d });
+            place(mark, { d: rightMark(s) });
+          } else place(part.shape, { d });
+          if (part.hit) place(part.hit, { d });
           break;
         case "motion": {
           // Drawn where the triangle is, and carried onto the other by one rigid motion: A to D, AB along DE.
@@ -670,13 +678,17 @@ export function createFigure(
   };
 }
 
-/** A right angle's mark: a square in its corner. */
-function corner(s: { v: Vec; a: Vec; b: Vec }): string {
-  const r = Math.min(30, dist(s.v, s.a) * 0.6, dist(s.v, s.b) * 0.6);
-  const arm = (p: Vec) => scale(sub(p, s.v), r / Math.max(dist(s.v, p), 1e-6));
-  const [p, q] = [arm(s.a), arm(s.b)];
-  const [P, Q, R] = [add(s.v, p), add(s.v, q), add(add(s.v, p), q)];
-  return `M ${s.v.x} ${s.v.y} L ${P.x} ${P.y} L ${R.x} ${R.y} L ${Q.x} ${Q.y} Z`;
+/**
+ * A right angle's mark: the two edges facing the vertex of a small square set just off it, drawn
+ * in the paper's colour over the wedge, as if cut out of it.
+ */
+function rightMark(s: { v: Vec; a: Vec; b: Vec }): string {
+  const [gap, side] = [8, 12];
+  const unit = (p: Vec) => scale(sub(p, s.v), 1 / Math.max(dist(s.v, p), 1e-6));
+  const [u, w] = [unit(s.a), unit(s.b)];
+  const o = add(s.v, scale(add(u, w), gap));
+  const [p, q] = [add(o, scale(u, side)), add(o, scale(w, side))];
+  return `M ${p.x} ${p.y} L ${o.x} ${o.y} L ${q.x} ${q.y}`;
 }
 
 /** The path of an angle's wedge: from the vertex, out along one arm, round to the other. */

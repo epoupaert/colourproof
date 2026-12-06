@@ -180,6 +180,7 @@ body {
 .fig-ghost.is-dim { opacity: 0.35; }
 /* Byrne's angles: flat wedges of colour at the vertex. */
 .fig-angle { opacity: 0.9; }
+.fig-right { fill: none; stroke: var(--ground); stroke-width: 2.5; stroke-linecap: square; stroke-linejoin: miter; }
 /* Byrne's lines are flat and weighty. */
 .fig-circle { fill: none; stroke-width: 2.4; }
 .fig-segment { stroke-width: 3.5; stroke-linecap: round; }
