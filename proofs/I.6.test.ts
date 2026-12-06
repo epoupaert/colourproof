@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { by, CN, eq, greater, Post, Prop, proof, segment, triangle } from "../src/api";
 import { dist, type Vec } from "../src/geometry";
+import { tones } from "../src/figure";
 import { casesOf, evaluate, supposedAt } from "../src/model";
 import { eyebrow, plain, prose } from "../src/prose";
 import { register } from "../src/registry";
@@ -61,6 +62,11 @@ describe("I.6", () => {
     expect(I6.conclusion).toEqual({ kind: "equalSides", sides: ["AB", "CA"], written: ["AB", "AC"] });
     expect(register(I6).capabilities.facts).toEqual([{ kind: "eq", left: "AB", right: "CA" }]);
     expect(eyebrow(I6)).toBe("Book I · Proposition 6 · Theorem");
+  });
+
+  it("colours AB and AC as one only at the conclusion, where they are shown equal", () => {
+    expect(tones(I6).get("AB")).not.toBe(tones(I6).get("CA"));
+    expect(tones(I6, true).get("CA")).toBe(tones(I6, true).get("AB"));
   });
 
   it("reads as Heath writes it, and in modern words", () => {

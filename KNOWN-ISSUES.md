@@ -33,8 +33,9 @@ Strike an item when it is fixed, with the commit.
 
 6. **I.13's vertex B is crowded:** five wedges, the right-angle mark hard to read. Painting wider
    wedges underneath helped, did not solve it.
-7. **I.6's conclusion lights AB and AC in different colours,** though it shows them equal.
-   Equality colours come from the steps, not the conclusion. Other conclusions not checked.
+7. ~~**I.6's conclusion lights AB and AC in different colours,** though it shows them equal.~~
+   Fixed: from the conclusion on, what it alone shows equal shares a colour; during the case AC
+   stays ink, as AB is supposed the greater. Other conclusions state equalities a step claims.
 8. **I.5's given triangle is grey when dimmed,** not the paper tint used elsewhere.
 9. **A point placed for a case cannot be dragged during the case** (I.14's D, I.6's A, I.7's D).
    The true points drag, and the false figure follows them.
@@ -53,3 +54,5 @@ Strike an item when it is fixed, with the commit.
 13. **Dragging inside a case is not re-checked.** In I.14 and I.6 a drag could swap which angle is
     the whole and which the part, while the prose stays fixed. Only the layout is checked.
 14. **I.8's chip for I.7 opens the reference slip,** not I.7's proof, as before I.7 existed.
+15. **A sheet names lines by id, not as the caller wrote them:** I.6's I.3 sheet reads "construct
+    the segment BE equal to CA" and "Hence BD, cut off from AB, is equal to CA", where I.6 writes AC.

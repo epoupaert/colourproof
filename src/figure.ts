@@ -32,7 +32,8 @@ function svg<K extends keyof SVGElementTagNameMap>(
  * radius of none takes the colour of a segment it is proven equal to; anything
  * else is ink. Helper circles (from a reused proposition) don't take part.
  */
-export function tones(model: ProofModel): Map<string, Tone> {
+/** `concluded`: as at the conclusion, where what it shows equal shares a colour too (I.6's AB, AC). */
+export function tones(model: ProofModel, concluded = false): Map<string, Tone> {
   const result = new Map<string, Tone>();
   const circles = model.objects.filter((o): o is Circle => o.kind === "circle");
   circles.forEach((c, i) => result.set(c.id, CIRCLE_TONES[i] ?? "ink"));
@@ -56,7 +57,7 @@ export function tones(model: ProofModel): Map<string, Tone> {
   for (const h of callInternals(model)) result.set(h.id, h.kind === "triangle" ? "fill" : "ink");
   // Lines shown equal share a colour: a circle's, through a radius, or else one of their own, given
   // in the order the proof states them (I.4: AB = DE red, AC = DF blue, then BC = EF yellow).
-  const groups = equalityGroups(model);
+  const groups = equalityGroups(model, concluded);
   const said = model.steps.flatMap((s) => (s.kind === "given" ? (s.conditions ?? []) : s.kind === "claim" ? [s.claim] : []));
   const first = (g: string[]) => {
     const i = said.findIndex((e) => g.includes(e.left) || g.includes(e.right));

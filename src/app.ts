@@ -459,6 +459,8 @@ function mount(model: ProofModel, kept?: Kept): Mounted {
 
   // Trying the layout optimiser (?auto): the figure starts, and resets, where it places the points.
   const home: Record<string, Vec> = new URLSearchParams(location.search).has("auto") ? optimise(model).free : {};
+  // At the conclusion, what it shows equal is one colour (I.6's AB and AC).
+  const concludedTones = tones(model, true);
   const state = {
     free: (kept?.free ?? home) as Record<string, Vec>,
     /** The current stop: the statement at the start, then each step, then the conclusion. */
@@ -967,6 +969,7 @@ function mount(model: ProofModel, kept?: Kept): Mounted {
             ? claimed
             : plusPointed([...mentions[focus], ...model.steps[focus].objects]),
       dim: !state.layer && (state.hover !== null || atEnd || fromText || state.card !== null),
+      ...(concluded ? { tones: concludedTones } : {}),
       // A step that reuses a proposition, in focus: its construction lines, faintly.
     };
     const entering = supposing !== drawnCase && drawnScene && !matchMedia("(prefers-reduced-motion: reduce)").matches;

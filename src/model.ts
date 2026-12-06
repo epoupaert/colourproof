@@ -762,7 +762,7 @@ export interface ProofModel {
 // ---- Equalities ----------------------------------------------------------------
 
 /** Segments proven equal, grouped: each claim joins its two segments' groups. */
-export function equalityGroups(model: ProofModel): string[][] {
+export function equalityGroups(model: ProofModel, concluded = false): string[][] {
   const parent = new Map<string, string>();
   const find = (x: string): string => {
     const p = parent.get(x) ?? x;
@@ -776,6 +776,10 @@ export function equalityGroups(model: ProofModel): string[][] {
     // What is given equal (I.4: AB = DE) is equal from the start.
     if (s.kind === "given") for (const c of s.conditions ?? []) parent.set(find(c.left), find(c.right));
   }
+  // What the conclusion alone shows equal (I.6's AB and AC), once it is reached: before, a case may
+  // suppose them unequal.
+  const c = model.conclusion;
+  if (concluded && c.kind === "equalSides") parent.set(find(c.sides[0]), find(c.sides[1]));
   const groups = new Map<string, string[]>();
   for (const o of model.objects) {
     if ((o.kind !== "segment" && o.kind !== "angle") || (!parent.has(o.id) && ![...parent.values()].includes(o.id))) continue;

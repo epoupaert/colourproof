@@ -44,7 +44,7 @@ export function prose(model: ProofModel, wording: Wording = euclid): Prose {
 }
 
 function write(model: ProofModel, wording: Wording): { steps: ProseStep[]; conclusion: Run[] } {
-  const tone = tones(model);
+  let tone = tones(model);
   const byId = new Map(model.objects.map((o) => [o.id, o]));
 
   const ref = (id: string, label?: string): Run =>
@@ -229,6 +229,8 @@ function write(model: ProofModel, wording: Wording): { steps: ProseStep[]; concl
     return r ? { ...written, reused: r } : written;
   });
   writing = model.steps.length;
+  // In the colours of the conclusion, where what it shows equal is one colour.
+  tone = tones(model, true);
   return { steps, conclusion: wording.conclusion(model.conclusion, k) };
 }
 
