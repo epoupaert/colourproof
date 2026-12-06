@@ -52,7 +52,7 @@ describe("I.16", () => {
   });
 
   it("concludes only what is shown", () => {
-    expect(I16.conclusion).toEqual({ kind: "unequal", claim: { kind: "greater", greater: "∠ACD", less: "∠BAC" } });
+    expect(I16.conclusion).toEqual({ kind: "unequal", claim: { kind: "greater", greater: "∠ACD", less: "∠BAE" }, written: ["ACD", "BAC"] });
     expect(() => joined().concludes(greater("ACD", "BAC"))).toThrow(/it is not shown/);
     expect(eyebrow(I16)).toBe("Book I · Proposition 16 · Theorem");
   });

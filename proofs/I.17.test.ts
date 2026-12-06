@@ -32,7 +32,11 @@ describe("I.17", () => {
   });
 
   it("concludes two angles less than two right angles, a theorem with no equality to pass on", () => {
-    expect(I17.conclusion).toEqual({ kind: "unequal", claim: { kind: "greater", greater: "⊾+⊾", less: "∠ABC+∠ACB", said: "less" } });
+    expect(I17.conclusion).toEqual({
+      kind: "unequal",
+      claim: { kind: "greater", greater: "⊾+⊾", less: "∠ABC+∠ACB", said: "less" },
+      written: ["⊾+⊾", "ABC+BCA"],
+    });
     expect(register(I17).capabilities.facts).toEqual([]);
     expect(eyebrow(I17)).toBe("Book I · Proposition 17 · Theorem");
   });
@@ -48,10 +52,10 @@ describe("I.17", () => {
       "Therefore the angles ABC, BCA are less than two right angles.",
     ]);
     expect(p.steps.map((s) => s.chip.label)).toEqual(["Given", "Post. 2", "I.16", "Unstated", "I.13", "Unstated"]);
-    expect(plain(p.conclusion)).toBe("Therefore the angles ABC, ACB are less than two right angles.");
+    expect(plain(p.conclusion)).toBe("Therefore the angles ABC, BCA are less than two right angles.");
     const now = prose(I17, modern);
     expect(plain(now.steps[3].runs)).toBe("Adding ∠ACB to both, ∠ACD + ∠ACB > ∠ABC + ∠BCA.");
     expect(plain(now.steps[5].runs)).toBe("Since ∠ACD + ∠ACB = 180°, ∠ABC + ∠BCA < 180°.");
-    expect(plain(now.conclusion)).toBe("Hence ∠ABC + ∠ACB < 180°.");
+    expect(plain(now.conclusion)).toBe("Hence ∠ABC + ∠BCA < 180°.");
   });
 });

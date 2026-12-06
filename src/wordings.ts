@@ -243,6 +243,7 @@ const HEATH: Record<string, string> = {
     "In any triangle, if one of the sides be produced, the exterior angle is greater than either of the interior and " +
     "opposite angles.",
   "I.17": "In any triangle two angles taken together in any manner are less than two right angles.",
+  "I.18": "In any triangle the greater side subtends the greater angle.",
   "I.5":
     "In isosceles triangles the angles at the base are equal to one another, and, if the equal straight lines be " +
     "produced further, the angles under the base will be equal to one another.",
@@ -312,6 +313,13 @@ export const euclid: Wording = {
       return [...cap(euclid.angle(objects[0].id, k), "Let "), k.t(" be the given rectilineal angle.")];
     }
     // "Let ABC be a triangle."
+    // A triangle with one side the greater (I.18).
+    const hypotheses = k.model.steps[0].kind === "given" ? k.model.steps[0].hypotheses : undefined;
+    if (objects.length === 1 && objects[0].kind === "triangle" && hypotheses?.length === 1 && !conditions?.length) {
+      const h = hypotheses[0];
+      const [gw, lw] = k.model.steps[0].kind === "given" ? (k.model.steps[0].hypothesesWritten?.[0] ?? []) : [];
+      return [k.t("Let "), k.ref(objects[0].id), k.t(" be a triangle having the side "), k.ref(h.greater, gw), { text: " greater than ", eq: [h.greater, h.less] }, k.ref(h.less, lw), k.t(".")];
+    }
     if (objects.length === 1 && objects[0].kind === "triangle" && !conditions?.length) return [k.t("Let "), k.ref(objects[0].id), k.t(" be a triangle.")];
     // "Let any straight line AB set up on the straight line CD make the angles CBA, ABD."
     const stands = standing(objects);
@@ -376,7 +384,7 @@ export const euclid: Wording = {
     // "Let AE be cut off from AC equal to AD."
     const cut = cutBy(step);
     if (cut) {
-      return [k.t("Let "), k.ref(cut.segment), k.t(" be cut off from "), k.ref(cut.from), k.t(" equal to "), k.ref(cut.equalTo), k.t(".")];
+      return [k.t("Let "), k.ref(cut.segment), k.t(" be cut off from "), k.ref(cut.from, step.written?.[cut.from]), k.t(" equal to "), k.ref(cut.equalTo), k.t(".")];
     }
     // "Let the angle ACB be bisected by the straight line CD."
     const bisect = bisectedBy(step, k);
@@ -442,6 +450,8 @@ export const euclid: Wording = {
     }
     // "The angle AEB = the angle FEC, for they are vertical angles."
     if (g?.kind === "vertical") return [...upper(eq), k.t(", for they are vertical angles.")];
+    // "Since AB = AD, the angle ADB = the angle ABD."
+    if (g?.kind === "isosceles") return [k.t("Since "), ...k.eq(g.sides), k.t(", "), ...eq, k.t(".")];
     // "Since the angle CBE = the angles CBA, ABE, let the angle EBD be added to each; therefore …"
     if (g?.kind === "added") {
       return [k.t("Since "), ...k.eq(g.base), k.t(", let "), ...euclid.sum(g.added, k), k.t(" be added to each; therefore "), ...eq, k.t(".")];
@@ -482,6 +492,8 @@ export const euclid: Wording = {
     switch (g.kind) {
       // "But the angle ACD is greater than the angle ECF; therefore the angle ACD is greater than the angle BAE."
       case "part":
+        // "Therefore the angle ABC is much greater than the angle ACB."
+        if (g.through) return [k.t("Therefore "), ...said.map((r) => ("eq" in r ? { ...r, text: r.text.replace("greater", "much greater") } : r)), k.t(".")];
         return g.equal
           ? [k.t("But "), ...unequal({ kind: "greater", greater: g.whole, less: g.part }, k, true), k.t("; therefore "), ...said, k.t(".")]
           : [...upper(said), k.t(", the whole than the part.")];
@@ -502,7 +514,7 @@ export const euclid: Wording = {
   conclusion(c, k) {
     switch (c.kind) {
       case "unequal":
-        return [k.t("Therefore "), ...unequal(c.claim, k, true), k.t(".")];
+        return [k.t("Therefore "), ...unequal(c.claim, k, true, c.written), k.t(".")];
       case "equilateral":
         return [k.t("Therefore the triangle "), k.ref(c.vertices.join("")), k.t(" is equilateral.")];
       case "placedEqual":
@@ -580,6 +592,7 @@ const MODERN: Record<string, string> = {
   "I.5": "In a triangle with two equal sides, the angles opposite them are equal.",
   "I.16": "Extend a side of a triangle: the angle outside is greater than either angle inside opposite it.",
   "I.17": "Any two angles of a triangle add up to less than 180°.",
+  "I.18": "In a triangle, the longer side faces the wider angle.",
 };
 
 export const modern: Wording = {
@@ -621,6 +634,13 @@ export const modern: Wording = {
       return [k.t("Let "), ...k.refs(objects.map((o) => o.id)), k.t(" be triangles with "), ...k.list(conditions.map((c, i) => k.eq(c, writtenOf(k, i)))), k.t(".")];
     }
     // "Let ABC be a triangle."
+    // A triangle with one side the greater (I.18).
+    const hypotheses = k.model.steps[0].kind === "given" ? k.model.steps[0].hypotheses : undefined;
+    if (objects.length === 1 && objects[0].kind === "triangle" && hypotheses?.length === 1 && !conditions?.length) {
+      const h = hypotheses[0];
+      const [gw, lw] = k.model.steps[0].kind === "given" ? (k.model.steps[0].hypothesesWritten?.[0] ?? []) : [];
+      return [k.t("Let "), k.ref(objects[0].id), k.t(" be a triangle with "), k.ref(h.greater, gw), { text: "\u00a0>\u00a0", eq: [h.greater, h.less] }, k.ref(h.less, lw), k.t(".")];
+    }
     if (objects.length === 1 && objects[0].kind === "triangle" && !conditions?.length) return [k.t("Let "), k.ref(objects[0].id), k.t(" be a triangle.")];
     // "Let ∠BAC be an angle."
     if (objects.length === 1 && objects[0].kind === "angle") return [k.t("Let "), ...modern.angle(objects[0].id, k), k.t(" be an angle.")];
@@ -676,7 +696,7 @@ export const modern: Wording = {
     }
     // "Mark AE on AC equal to AD."
     const cut = cutBy(step);
-    if (cut) return [k.t("Mark "), k.ref(cut.segment), k.t(" on "), k.ref(cut.from), k.t(" equal to "), k.ref(cut.equalTo), k.t(".")];
+    if (cut) return [k.t("Mark "), k.ref(cut.segment), k.t(" on "), k.ref(cut.from, step.written?.[cut.from]), k.t(" equal to "), k.ref(cut.equalTo), k.t(".")];
     // "Bisect ∠ACB by CD, meeting AB at D."
     const bisect = bisectedBy(step, k);
     // "Let H be the midpoint of EG."
@@ -751,6 +771,8 @@ export const modern: Wording = {
     }
     // "∠AEB = ∠FEC, as vertical angles."
     if (g?.kind === "vertical") return [...eq, k.t(", as vertical angles.")];
+    // "AB = AD, so ∠ADB = ∠ABD, the base angles."
+    if (g?.kind === "isosceles") return [...k.eq(g.sides), k.t(", so "), ...eq, k.t(", the base angles.")];
     // "Taking ∠AED from both sides leaves ∠CEA = ∠DEB."
     if (g?.kind === "taken") return [k.t("Taking "), ...k.list(g.taken.map((a) => modern.angle(a, k))), k.t(" from both sides leaves "), ...eq, k.t(".")];
     // "AE stands on the line CD, so ∠CEA + ∠AED = 180°."
@@ -782,6 +804,13 @@ export const modern: Wording = {
     switch (g.kind) {
       // "∠ACD > ∠ECF, the whole than its part, and ∠ECF = ∠BAE, so ∠ACD > ∠BAE."
       case "part":
+        // "∠ABC > ∠ABD, the whole than its part, and ∠ABD > ∠ACB, so ∠ABC > ∠ACB."
+        if (g.through) {
+          return [
+            ...unequal({ kind: "greater", greater: g.whole, less: g.part }, k, false), k.t(", the whole than its part, and "),
+            ...unequal(g.through, k, false), k.t(", so "), ...said, k.t("."),
+          ];
+        }
         return g.equal
           ? [...unequal({ kind: "greater", greater: g.whole, less: g.part }, k, false), k.t(", the whole than its part, and "), ...k.eq(g.equal), k.t(", so "), ...said, k.t(".")]
           : [...said, k.t(": the whole is greater than its part.")];
@@ -799,7 +828,7 @@ export const modern: Wording = {
   conclusion(c, k) {
     switch (c.kind) {
       case "unequal":
-        return [k.t("Hence "), ...unequal(c.claim, k, false), k.t(".")];
+        return [k.t("Hence "), ...unequal(c.claim, k, false, c.written), k.t(".")];
       case "equilateral":
         return [k.t("Hence the triangle "), k.ref(c.vertices.join("")), k.t(" is equilateral.")];
       case "placedEqual":

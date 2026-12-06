@@ -612,7 +612,9 @@ export function createFigure(
             if (node) place(node, { points: s.pts.map((p) => `${p.x},${p.y}`).join(" ") });
           break;
         case "angle":
-          const d = wedge(s, wedgeRadius(part.object, s, scene, view));
+          const radius = wedgeRadius(part.object, s, scene, view);
+          part.shape.dataset.radius = String(radius);
+          const d = wedge(s, radius);
           if (right.has(part.object)) {
             const [arc, mark] = [...part.shape.children] as SVGElement[];
             place(arc, { d });
@@ -650,6 +652,16 @@ export function createFigure(
           break;
         }
       }
+    }
+    // Wider bands under narrower wedges, whatever the order they came in (I.18's ABC around ABD).
+    const wedges = [...parts.values()].filter((p) => p.shape.classList.contains("fig-angle")).map((p) => p.shape);
+    const layer = wedges[0]?.parentNode;
+    const byRadius = [...wedges].sort((a, b) => Number(b.dataset.radius ?? 0) - Number(a.dataset.radius ?? 0));
+    const now = [...(layer?.children ?? [])].filter((n) => (n as SVGElement).classList.contains("fig-angle"));
+    if (layer && wedges.every((w) => w.parentNode === layer) && byRadius.some((w, i) => now[i] !== w)) {
+      // Moved after everything else of theirs in the layer, in order; other nodes keep their places.
+      const anchor = now[now.length - 1]?.nextSibling ?? null;
+      for (const w of byRadius) layer.insertBefore(w, anchor);
     }
   }
 

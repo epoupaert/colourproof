@@ -242,7 +242,7 @@ export const Def = { 10: "Def. 10", 15: "Def. 15" } as const satisfies Record<nu
 /** Euclid's common notions. */
 export const CN = { 1: "C.N. 1", 2: "C.N. 2", 3: "C.N. 3", 4: "C.N. 4", 5: "C.N. 5" } as const satisfies Record<number, RefName>;
 /** Propositions cited for what they state (a theorem used in a claim, like I.4 in I.10). */
-export const Prop = { 4: "I.4", 7: "I.7", 8: "I.8", 13: "I.13", 15: "I.15", 16: "I.16" } as const satisfies Record<number, RefName>;
+export const Prop = { 4: "I.4", 5: "I.5", 7: "I.7", 8: "I.8", 13: "I.13", 15: "I.15", 16: "I.16" } as const satisfies Record<number, RefName>;
 
 /** A reference given as a proposition (`by(I1)`): what it constructs is brought in as one step. */
 export type ByProposition = Justification & { proof: ProofModel };
@@ -379,11 +379,12 @@ class ProofBuilder {
     const assumed = hypotheses.map((h): Greater => ({ kind: "greater", greater: named(h.greater), less: named(h.less) }));
     for (const h of assumed) if (!holds(h, scene)) throw new Error(`layout: ${h.greater} is not greater than ${h.less}`);
     const written = conditions.map((c) => [c.left, c.right] as [string, string]);
+    const hypothesesWritten = hypotheses.map((h) => [h.greater, h.less] as [string, string]);
     this.steps.push({
       kind: "given",
       objects: ids,
       ...(held.length ? { conditions: held, written } : {}),
-      ...(assumed.length ? { hypotheses: assumed } : {}),
+      ...(assumed.length ? { hypotheses: assumed, hypothesesWritten } : {}),
       justification: { kind: "given" },
     });
     return this;
@@ -757,7 +758,7 @@ class ProofBuilder {
       const theirStart = theirSeg.ends.find((e) => theirGreater.ends.includes(e))!;
       const theirOther = theirGreater.ends.find((e) => e !== theirStart)!;
       const inputs = bound({ [theirStart]: g0, [theirOther]: g1, [theirLess.ends[0]]: l0, [theirLess.ends[1]]: l1 });
-      return this.call(proof, inputs, { [theirFresh[0]]: fresh }, {});
+      return this.call(proof, inputs, { [theirFresh[0]]: fresh }, { [c.from]: spec.within });
     }
 
     if (c.kind === "bisectedAngle") {
@@ -907,7 +908,16 @@ class ProofBuilder {
       const produced = ends && this.objects.find((x) => x.kind === "extension" && [x.from, this.endOf(x.id)].sort().join("") === [...ends].sort().join(""));
       renaming[o.id] = (ends && this.findSegment(ends.join(""))?.id) ?? produced?.id ?? n(o.id);
     }
-    this.steps.push({ kind: "apply", proof, renaming, names: {}, objects: created, justification: { kind: "by", ref: proof.id } });
+    // A line asked for under a name its id reads backwards (AC, the triangle's CA): said as asked.
+    const written = Object.fromEntries(
+      Object.entries(named).flatMap(([theirs, ours]) => {
+        const here = renaming[theirs];
+        return here && here !== ours && this.findSegment(ours)?.id === here ? [[here, ours]] : [];
+      }),
+    );
+    this.steps.push({
+      kind: "apply", proof, renaming, ...(Object.keys(written).length ? { written } : {}), names: {}, objects: created, justification: { kind: "by", ref: proof.id },
+    });
     // What it requires must hold here, on the figure as placed (I.9: AD shorter than AC, for I.3).
     const scene = evaluate({ objects: this.objects });
     for (const r of cap.requires) {
@@ -970,7 +980,11 @@ class ProofBuilder {
       for (const f of facts) for (const [p, q] of [[f.left, f.right], [f.right, f.left]]) {
         if (!grounds && isAngle(p) && sums.equal(q, l) && sums.contains(g, p)) grounds = { kind: "part", whole: g, part: p, equal: { kind: "eq", left: p, right: l } };
       }
-      if (!grounds) throw new Error(`${said}: ${claim.less} is not part of ${claim.greater}, nor shown equal to a part of it`);
+      // "Much greater": the part already shown greater than the claimed one (I.18).
+      for (const u of unequals) {
+        if (!grounds && isAngle(u.greater) && sums.equal(u.less, l) && sums.contains(g, u.greater)) grounds = { kind: "part", whole: g, part: u.greater, through: u };
+      }
+      if (!grounds) throw new Error(`${said}: ${claim.less} is not part of ${claim.greater}, nor shown equal to a part of it, nor less than one`);
     } else if (j.kind === "by" && j.ref === "I.16") {
       const [x, y] = [this.find(g), this.find(l)];
       if (x?.kind !== "angle" || y?.kind !== "angle") throw new Error(`${said}: I.16 compares two angles`);
@@ -984,16 +998,27 @@ class ProofBuilder {
         if (!V || !P || !Q || Math.abs(cross(V, P, Q)) > 1e-6 * dist(V, P) * dist(V, Q)) return 0;
         return (P.x - V.x) * (Q.x - V.x) + (P.y - V.y) * (Q.y - V.y) > 0 ? 1 : -1;
       };
-      const triangle = this.objects.find((t) => t.kind === "triangle" && t.vertices.includes(x.vertex) && t.vertices.includes(y.vertex));
-      if (triangle?.kind !== "triangle" || x.vertex === y.vertex) throw new Error(`${said}: no triangle has ${claim.greater} outside and ${claim.less} inside, opposite`);
-      const [o1, o2] = triangle.vertices.filter((v) => v !== x.vertex);
-      const exterior = [[o1, o2], [o2, o1]].some(([u, w]) =>
-        [x.arms, [...x.arms].reverse()].some(([p, q]) => way(x.vertex, p, u) === 1 && way(x.vertex, q, w) === -1),
-      );
-      const others = triangle.vertices.filter((v) => v !== y.vertex);
-      const interior = sameAngle(scene.get(y.id), this.angleShape(others[0] + y.vertex + others[1], scene));
-      if (!exterior || !interior) throw new Error(`${said}: ${claim.greater} is not an exterior angle of ${triangle.id} with ${claim.less} inside, opposite`);
-      grounds = { kind: "exterior", triangle: triangle.id };
+      if (x.vertex === y.vertex) throw new Error(`${said}: no triangle has ${claim.greater} outside and ${claim.less} inside, opposite`);
+      // The triangle: the two vertices, and a third point whose sides are drawn (I.18's BCD, D on AC).
+      const drawn = (a: string, b: string) => {
+        const [A, B] = [pt(a), pt(b)];
+        return !!A && !!B && this.objects.some((o) => {
+          const sc = (o.kind === "segment" && !o.overlay) || o.kind === "extension" ? scene.get(o.id) : undefined;
+          const [P, Q] = sc?.kind === "segment" ? [sc.a, sc.b] : sc?.kind === "ray" ? [sc.a, sc.end] : [];
+          return !!P && !!Q && [A, B].every((m) => Math.abs(dist(P, m) + dist(m, Q) - dist(P, Q)) < 1e-6 * dist(P, Q));
+        });
+      };
+      const thirds = this.objects.filter((o) => o.kind !== "call" && scene.get(o.id)?.kind === "point" && o.id !== x.vertex && o.id !== y.vertex).map((o) => o.id);
+      const fits = (z: string) => {
+        const exterior = [[y.vertex, z], [z, y.vertex]].some(([u, w]) =>
+          [x.arms, [...x.arms].reverse()].some(([p, q]) => way(x.vertex, p, u) === 1 && way(x.vertex, q, w) === -1),
+        );
+        return exterior && sameAngle(scene.get(y.id), this.angleShape(x.vertex + y.vertex + z, scene));
+      };
+      const z = thirds.find((t) => fits(t) && drawn(x.vertex, t) && drawn(y.vertex, t) && drawn(x.vertex, y.vertex));
+      if (!z) throw new Error(`${said}: ${claim.greater} is not an exterior angle of a triangle drawn with ${claim.less} inside, opposite`);
+      const declared = this.objects.find((t) => t.kind === "triangle" && [x.vertex, y.vertex, z].every((v) => t.vertices.includes(v)));
+      grounds = { kind: "exterior", triangle: declared?.id ?? [x.vertex, y.vertex, z].sort().join("") };
     } else if (j.kind === "unstated" && j.reason === "unequalsAdded") {
       const [pg, pl] = [partsOf(g), partsOf(l)];
       const added = sums.common(pg, pl);
@@ -1010,7 +1035,9 @@ class ProofBuilder {
     } else {
       throw new Error(`${said}: by(CN[5]), by(Prop[16]), assumed("unequalsAdded") or assumed("equalsReplaced")`);
     }
-    const objects = [...new Set([g, l].flatMap(partsOf).filter((p) => p !== RIGHT))];
+    // The part a whole is compared through is shown too (I.18's ABD, inside ABC).
+    const through = grounds.kind === "part" ? [grounds.part] : [];
+    const objects = [...new Set([g, l, ...through].flatMap(partsOf).filter((p) => p !== RIGHT))];
     const c: Unequal = { kind: "greater", greater: g, less: l, ...(claim.said ? { said: claim.said } : {}) };
     this.steps.push({ kind: "compare", claim: c, written: [claim.greater, claim.less], grounds, objects, justification: j });
     return this;
@@ -1184,6 +1211,20 @@ class ProofBuilder {
         [y.arms, [...y.arms].reverse()].some(([p, q]) => between(x.arms[0], x.vertex, p) && between(x.arms[1], x.vertex, q));
       if (!vertical) throw new Error(`${claimed}: ${written[0]} and ${written[1]} are not vertical angles`);
       return { kind: "vertical", angles: [eq.left, eq.right] };
+    }
+
+    if (j.ref === "I.5") {
+      // "The angle ADB = the angle ABD, since AB = AD": each angle at an end of a base, the third point the apex.
+      const [x, y] = [this.find(eq.left), this.find(eq.right)];
+      if (x?.kind !== "angle" || y?.kind !== "angle" || x.vertex === y.vertex) throw new Error(`${claimed}: I.5 shows two angles at a base equal`);
+      const apexOf = (a: Angle, other: string) => (a.arms.includes(other) ? a.arms.find((p) => p !== other) : undefined);
+      const apex = apexOf(x, y.vertex);
+      if (!apex || apex !== apexOf(y, x.vertex)) throw new Error(`${claimed}: ${written[0]} and ${written[1]} are not the angles at the base of one triangle`);
+      const seg = (a: string, b: string) => (this.findSegment(a + b) ?? this.findSegment(b + a))?.id;
+      const [s1, s2] = [seg(apex, y.vertex), seg(apex, x.vertex)];
+      const same = this.sameness(facts, evaluate({ objects: this.objects }));
+      if (!s1 || !s2 || !same.equal(s1, s2, evaluate({ objects: this.objects }))) throw new Error(`${claimed}: ${apex}${y.vertex} and ${apex}${x.vertex} are not shown equal`);
+      return { kind: "isosceles", apex, sides: { kind: "eq", left: s1, right: s2 } };
     }
 
     if (j.ref === "I.13") {
@@ -1466,13 +1507,16 @@ class ProofBuilder {
     if (!(what instanceof TriangleSpec || what instanceof SegmentSpec || what instanceof AngleSpec) && what.kind === "greater") {
       // "The angle ACD is greater than the angle BAC": shown so, under these names or others for the same angles.
       const said = `concludes ${what.greater} > ${what.less}`;
-      const [g, l] = [what.greater, what.less].map((n) => {
-        if (n.includes(SUM)) return sumOf(partsOf(n).map((p) => (p === RIGHT ? p : (this.findAngle(p) ?? this.addAngle(p, this.steps.length - 1)))));
-        return this.findAngle(n) ?? this.addAngle(n, this.steps.length - 1);
-      });
+      // An angle already drawn under another name (BAE for BAC, E on AC) is that angle.
+      const angle = (p: string) => {
+        const shape = this.findAngle(p) ? undefined : this.angleShape(p, scene);
+        const drawn = shape && this.objects.find((o) => o.kind === "angle" && sameAngle(scene.get(o.id), shape));
+        return this.findAngle(p) ?? drawn?.id ?? this.addAngle(p, this.steps.length - 1);
+      };
+      const [g, l] = [what.greater, what.less].map((n) => (n.includes(SUM) ? sumOf(partsOf(n).map((p) => (p === RIGHT ? p : angle(p)))) : angle(n)));
       const sums = this.sums();
       if (!this.unequals().some((u) => sums.equal(u.greater, g) && sums.equal(u.less, l))) throw new Error(`${said}: it is not shown`);
-      conclusion = { kind: "unequal", claim: { kind: "greater", greater: g, less: l, ...(what.said ? { said: what.said } : {}) } };
+      conclusion = { kind: "unequal", claim: { kind: "greater", greater: g, less: l, ...(what.said ? { said: what.said } : {}) }, written: [what.greater, what.less] };
     } else if (!(what instanceof TriangleSpec || what instanceof SegmentSpec || what instanceof AngleSpec) && what.kind === "eq") {
       // "The angles CBA, ABD are equal to two right angles" (I.13).
       const said = `concludes ${what.left} = ${what.right}`;

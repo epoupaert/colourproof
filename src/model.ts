@@ -417,7 +417,9 @@ export type Grounds =
    */
   | { kind: "onLine"; angles: [string, string]; standing: string; on: string }
   /** Vertical angles (I.15): one vertex, each arm running on from the other's. */
-  | { kind: "vertical"; angles: [string, string] };
+  | { kind: "vertical"; angles: [string, string] }
+  /** The angles at the base of a triangle with two sides equal (I.5): the apex, and the sides, each opposite the angle on its side of the claim. */
+  | { kind: "isosceles"; apex: string; sides: Equality };
 
 /** One magnitude greater than another (I.16: ACD > BAE); `said` "less" when written the other way (I.17). */
 export interface Unequal extends Greater {
@@ -428,9 +430,10 @@ export interface Unequal extends Greater {
 export type CompareGrounds =
   /**
    * The whole is greater than the part (C.N. 5): a whole angle and an angle inside it, and the
-   * equality that puts the claimed one in the part's place, if any (I.16: ECF = BAE).
+   * equality that puts the claimed one in the part's place, if any (I.16: ECF = BAE), or the
+   * inequality that makes the part greater still than the claimed one (I.18: "much greater").
    */
-  | { kind: "part"; whole: string; part: string; equal?: Equality }
+  | { kind: "part"; whole: string; part: string; equal?: Equality; through?: Unequal }
   /** An exterior angle of a triangle, greater than an interior and opposite one (I.16). */
   | { kind: "exterior"; triangle: string }
   /** The same angles added to each side of an inequality: `from`, and what is added. */
@@ -524,6 +527,8 @@ export interface AngleSum {
 export interface Unequality {
   kind: "unequal";
   claim: Unequal;
+  /** How the author wrote the greater and the less ("BCA" for ∠ACB). */
+  written?: [string, string];
 }
 
 export type Conclusion = Equilateral | PlacedEqual | CutOff | BisectedAngle | BisectedLine | Congruent | EqualAngles | Perpendicular | AngleSum | Unequality;
@@ -574,6 +579,8 @@ export type Step =
       written?: [string, string][];
       /** What must hold for the proof to go through, and which the figure keeps to while dragged. */
       hypotheses?: Greater[];
+      /** How the author wrote each hypothesis's sides ("AC" for the segment CA). */
+      hypothesesWritten?: [string, string][];
       justification: Justification;
     }
   /** "Let the triangle ABC be applied to DEF, A on D and AB on DE." */
@@ -612,6 +619,8 @@ export type Step =
       proof: ProofModel;
       /** Its object ids → ids in this proof (what it builds inside: "I.2/γ"). */
       renaming: Record<string, string>;
+      /** Lines here as the author named them for the call, where the id reads otherwise ("AC" for CA). */
+      written?: Record<string, string>;
       /** Its object ids → how they are named here (see displayNames), once the proof is complete. */
       names: Record<string, string>;
       objects: string[];

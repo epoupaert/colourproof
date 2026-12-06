@@ -23,7 +23,6 @@ export const BOOK_I = {
     6: "Equal angles, equal sides",
     7: "Only one triangle on a base",
     14: "Two angles that make a straight line",
-    18: "The greater side, the greater angle",
     19: "The greater angle, the greater side",
     20: "Two sides exceed the third",
     21: "A triangle inside a triangle",

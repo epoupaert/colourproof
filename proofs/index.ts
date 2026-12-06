@@ -13,6 +13,7 @@ import I13 from "./I.13";
 import I15 from "./I.15";
 import I16 from "./I.16";
 import I17 from "./I.17";
+import I18 from "./I.18";
 
 /** The propositions the app offers, in order. */
-export const PROOFS: ProofModel[] = [I1, I2, I3, I4, I5, I8, I9, I10, I11, I12, I13, I15, I16, I17];
+export const PROOFS: ProofModel[] = [I1, I2, I3, I4, I5, I8, I9, I10, I11, I12, I13, I15, I16, I17, I18];

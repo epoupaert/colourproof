@@ -95,6 +95,11 @@ const references = {
     text: "To draw a straight line at right angles to a given straight line from a given point on it.",
     gloss: "From a point on a line, a perpendicular can always be raised.",
   },
+  "I.5": {
+    name: "Proposition 5",
+    text: "In isosceles triangles the angles at the base are equal to one another.",
+    gloss: "A triangle with two equal sides has equal angles opposite them.",
+  },
   "I.15": {
     name: "Proposition 15",
     text: "If two straight lines cut one another, they make the vertical angles equal to one another.",
