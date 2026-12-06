@@ -81,6 +81,8 @@ describe("I.6", () => {
       "Thus the triangle DBC, the less, is equal to the triangle ACB, the greater: which is impossible.",
     ]);
     expect(p.steps.map((s) => s.chip.label)).toEqual(["Given", "Suppose", "I.3", "Post. 1", "I.4", "I.4", "C.N. 5"]);
+    // I.3, opened, names the line as I.6 asked for it: AC, not CA.
+    expect(plain(p.steps[2].reused!.conclusion)).toBe("Therefore from AB the greater BD has been cut off equal to AC the less.");
     expect(plain(p.conclusion)).toBe("Therefore AB is not unequal to AC; it is therefore equal to it.");
     const now = prose(I6, modern);
     expect(plain(now.steps[0].runs)).toBe("Let ABC be a triangle with ∠ABC = ∠ACB.");

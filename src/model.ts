@@ -273,7 +273,8 @@ export function displayNames(step: Extract<Step, { kind: "apply" }>, objects: Ge
   const inside = (o: GeoObject) => !own.has(step.renaming[o.id] ?? "") && o.kind !== "call";
   const points = step.proof.objects.filter((o) => isPoint(o));
   const circles = step.proof.objects.filter((o) => o.kind === "circle");
-  for (const o of step.proof.objects) if (!inside(o)) names[o.id] = step.renaming[o.id];
+  // A line of this proof: as the author wrote it for the call (AC, for the segment CA).
+  for (const o of step.proof.objects) if (!inside(o)) names[o.id] = step.written?.[step.renaming[o.id]] ?? step.renaming[o.id];
   const taken = new Set([...objects.filter((o) => isPoint(o) || o.kind === "circle").map((o) => o.id)]);
   const pick = (list: GeoObject[], pool: string[]) => {
     const wanting = list.filter(inside);
