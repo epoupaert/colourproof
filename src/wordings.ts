@@ -84,6 +84,11 @@ const cap = (runs: Run[], before: string): Run[] => [{ text: before }, ...runs];
 
 /** A line by the name written in the step (AC, DF), linked to its segment. */
 const line = (name: string, k: Kit): Run => k.distance(name[0], name[1]);
+/** A line by its points: a line produced through a point, by all three (I.14's CBE). */
+const through = (id: string, k: Kit): Run => {
+  const o = k.byId.get(id);
+  return o?.kind === "extension" ? k.ref(id, o.from + o.through + k.endOf(id)) : k.ref(id);
+};
 
 /** What a wording builds its sentences with: plain text, mentions of objects, lists. */
 export interface Kit {
@@ -573,7 +578,7 @@ export const euclid: Wording = {
     // "Since the straight line AE stands on the straight line CD, making the angles CEA, AED, the angles CEA, AED = two right angles."
     if (g?.kind === "onLine") {
       return [
-        k.t("Since the straight line "), k.ref(g.standing), k.t(" stands on the straight line "), k.ref(g.on), k.t(", making "),
+        k.t("Since the straight line "), k.ref(g.standing), k.t(" stands on the straight line "), through(g.on, k), k.t(", making "),
         ...euclid.sum(g.angles, k), k.t(", "), ...eq, k.t("."),
       ];
     }
@@ -624,7 +629,7 @@ export const euclid: Wording = {
       // "Since DCB is a triangle having the angle BCD greater than the angle BDC, DB is greater than BC."
       case "opposite":
         return [
-          k.t("Since "), k.t(g.triangle), k.t(" is a triangle having "),
+          k.t("Since "), k.ref(g.triangle), k.t(" is a triangle having "),
           ...unequal(g.angles, k, true, g.written).map((r) => ("eq" in r ? { ...r, text: " greater than " } : r)),
           k.t(", "), ...said, k.t("."),
         ];
@@ -1019,7 +1024,7 @@ export const modern: Wording = {
     // "Taking ∠AED from both sides leaves ∠CEA = ∠DEB."
     if (g?.kind === "taken") return [k.t("Taking "), ...k.list(g.taken.map((a) => modern.angle(a, k))), k.t(" from both sides leaves "), ...eq, k.t(".")];
     // "AE stands on the line CD, so ∠CEA + ∠AED = 180°."
-    if (g?.kind === "onLine") return [k.ref(g.standing), k.t(" stands on the line "), k.ref(g.on), k.t(", so "), ...eq, k.t(".")];
+    if (g?.kind === "onLine") return [k.ref(g.standing), k.t(" stands on the line "), through(g.on, k), k.t(", so "), ...eq, k.t(".")];
     if (g?.kind === "equalities") {
       const j = step.justification;
       // "Subtracting DA = DB from DL = DG leaves AL = BG."
@@ -1077,7 +1082,7 @@ export const modern: Wording = {
         return [k.t("So "), ...said, k.t(", the only case left.")];
       // "In DCB, ∠BCD > ∠BDC, so DB > BC: the wider angle faces the longer side."
       case "opposite":
-        return [k.t("In "), k.t(g.triangle), k.t(", "), ...unequal(g.angles, k, false, g.written), k.t(", so "), ...said, k.t(": the wider angle faces the longer side.")];
+        return [k.t("In "), k.ref(g.triangle), k.t(", "), ...unequal(g.angles, k, false, g.written), k.t(", so "), ...said, k.t(": the wider angle faces the longer side.")];
     }
   },
   suppose(step, k) {

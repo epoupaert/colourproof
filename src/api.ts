@@ -1026,19 +1026,21 @@ class ProofBuilder {
     return this;
   }
 
+  /** A triangle the text names (I.6's DBC, I.20's DCB): one drawn on these points, or drawn now. */
+  private triangleOn(vs: [string, string, string], at: number): string {
+    for (const v of vs) this.expectPoint(v);
+    const known = this.objects.find((o) => o.kind === "triangle" && [...o.vertices].sort().join() === [...vs].sort().join());
+    if (known) return known.id;
+    this.add({ kind: "triangle", id: vs.join(""), introducedAt: at, vertices: vs });
+    return vs.join("");
+  }
+
   /** A side of a claim by its name: an angle (DAF), a line (DA), or angles taken together (CBA+ABE, ⊾+⊾). */
   private magnitude(n: string, at: number, said: string): string {
     // Three letters name an angle (DAF); two, a line; angles taken together, a sum (CBA+ABE).
     const one = (x: string) => (x.length === 3 ? (this.findAngle(x) ?? this.addAngle(x, at)) : (this.findSegment(x)?.id ?? this.addOverlay(x, at)));
     // A triangle, as a whole (I.6's DBC): one drawn on these points, or drawn now.
-    if (n.startsWith(TRIANGLE)) {
-      const vs = [...n.slice(TRIANGLE.length)] as [string, string, string];
-      for (const v of vs) this.expectPoint(v);
-      const known = this.objects.find((o) => o.kind === "triangle" && [...o.vertices].sort().join() === [...vs].sort().join());
-      if (known) return known.id;
-      this.add({ kind: "triangle", id: vs.join(""), introducedAt: at, vertices: vs });
-      return vs.join("");
-    }
+    if (n.startsWith(TRIANGLE)) return this.triangleOn([...n.slice(TRIANGLE.length)] as [string, string, string], at);
     if (!n.includes(SUM)) return n === RIGHT ? n : one(n);
     // Angles taken together, or lines (I.20's BA, AC): not the one with the other.
     const parts = partsOf(n);
@@ -1110,8 +1112,7 @@ class ProofBuilder {
       };
       const z = thirds.find((t) => fits(t) && drawn(x.vertex, t) && drawn(y.vertex, t) && drawn(x.vertex, y.vertex));
       if (!z) throw new Error(`${said}: ${claim.greater} is not an exterior angle of a triangle drawn with ${claim.less} inside, opposite`);
-      const declared = this.objects.find((t) => t.kind === "triangle" && [x.vertex, y.vertex, z].every((v) => t.vertices.includes(v)));
-      grounds = { kind: "exterior", triangle: declared?.id ?? [x.vertex, y.vertex, z].sort().join("") };
+      grounds = { kind: "exterior", triangle: this.triangleOn([x.vertex, y.vertex, z].sort() as [string, string, string], this.steps.length) };
     } else if (j.kind === "by" && j.ref === "I.19") {
       // Two sides from one point (DB, BC from B): the angles opposite them, at C and at D, shown unequal.
       const [sg, sl] = [this.find(g), this.find(l)];
@@ -1125,7 +1126,7 @@ class ProofBuilder {
       const [sh, sk] = [this.angleShape(ng, scene), this.angleShape(nl, scene)];
       const angles = [...this.hypotheses(), ...unequals].find((u) => sameAngle(scene.get(u.greater), sh) && sameAngle(scene.get(u.less), sk));
       if (!angles) throw new Error(`${said}: the angle ${ng} is not shown greater than the angle ${nl}`);
-      grounds = { kind: "opposite", triangle: far + opp + shared, angles, written: [ng, nl] };
+      grounds = { kind: "opposite", triangle: this.triangleOn([far, opp, shared], this.steps.length), angles, written: [ng, nl] };
     } else if (j.kind === "unstated" && j.reason === "unequalsAdded") {
       const [pg, pl] = [partsOf(g), partsOf(l)];
       const added = sums.common(pg, pl);

@@ -76,7 +76,7 @@ describe("I.14", () => {
       "With any straight line AB, and at the point B on it, let the two straight lines BC, BD not lying on the same side make the adjacent angles ABC, ABD equal to two right angles.",
       "For, if possible, let BD not be in a straight line with BC.",
       "Produce CB in a straight line to E.",
-      "Since the straight line AB stands on the straight line CE, making the angles ABC, ABE, the angles ABC, ABE = two right angles.",
+      "Since the straight line AB stands on the straight line CBE, making the angles ABC, ABE, the angles ABC, ABE = two right angles.",
       "Things equal to the same thing are equal to one another, so the angles CBA, ABE = the angles CBA, ABD.",
       "Let the angle ABC be subtracted from each; therefore the remaining angle ABE = the remaining angle ABD.",
       "Thus the angle ABE, the less, is equal to the angle ABD, the greater: which is impossible.",

@@ -25,9 +25,12 @@ Strike an item when it is fixed, with the commit.
 4. ~~**I.15's conclusion reads ∠CEA** where the proof writes AEC.~~ Fixed: equal-angle conclusions
    keep the names the author wrote.
 5. **Wording drift.**
-   - I.14's I.13 step says "the straight line CE"; Heath has "CBE".
-   - Every absurdity ends "which is impossible"; Heath's I.6 says "absurd".
-   - In the modern wording the triangle "DCB" (I.20) is plain text, so pointing at it lights nothing.
+   - ~~I.14's I.13 step says "the straight line CE"; Heath has "CBE".~~ Fixed: a produced line is
+     named by its three points (I.14 CBE, I.17 BCD).
+   - Every absurdity ends "which is impossible"; Heath's I.6 says "absurd". Kept: Heath's word
+     varies by proof, and choosing it per proof would put wording into the proof API.
+   - ~~In the modern wording the triangle "DCB" (I.20) is plain text.~~ Fixed: a triangle that a
+     cited I.16 or I.19 names is drawn and mentioned (I.20's DCB, I.18's BCD), filled as Byrne does.
 
 ## Figure
 
@@ -53,7 +56,8 @@ Strike an item when it is fixed, with the commit.
     Open question for the author.
 13. **Dragging inside a case is not re-checked.** In I.14 and I.6 a drag could swap which angle is
     the whole and which the part, while the prose stays fixed. Only the layout is checked.
-14. **I.8's chip for I.7 opens the reference slip,** not I.7's proof, as before I.7 existed.
+14. ~~**I.8's chip for I.7 opens the reference slip,** not I.7's proof.~~ Not a fault: the slip
+    links to the proof of any proposition built, and I.7 now is.
 15. ~~**A sheet names lines by id, not as the caller wrote them:** I.6's I.3 sheet reads "construct
     the segment BE equal to CA" and "Hence BD, cut off from AB, is equal to CA", where I.6 writes AC.~~ Fixed: a line of the caller's
     is named on the sheet as the caller wrote it for the call.

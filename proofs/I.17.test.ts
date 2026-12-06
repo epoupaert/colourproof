@@ -48,7 +48,7 @@ describe("I.17", () => {
       "Produce BC in a straight line to D.",
       "Since the angle ACD is an exterior angle of the triangle ABC, it is greater than the interior and opposite angle ABC.",
       "Let the angle ACB be added to each; therefore the angles ACD, ACB are greater than the angles ABC, BCA.",
-      "Since the straight line CA stands on the straight line BD, making the angles ACD, ACB, the angles ACD, ACB = two right angles.",
+      "Since the straight line CA stands on the straight line BCD, making the angles ACD, ACB, the angles ACD, ACB = two right angles.",
       "Therefore the angles ABC, BCA are less than two right angles.",
     ]);
     expect(p.steps.map((s) => s.chip.label)).toEqual(["Given", "Post. 2", "I.16", "Unstated", "I.13", "Unstated"]);
