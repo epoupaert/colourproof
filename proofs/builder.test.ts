@@ -138,8 +138,8 @@ describe("layout and conclusions", () => {
     const never = () => {
       // @ts-expect-error Euclid has no fourth postulate here
       by(Post[4]);
-      // @ts-expect-error nor a fifth common notion
-      by(CN[5]);
+      // @ts-expect-error nor a sixth common notion
+      by(CN[6]);
       // @ts-expect-error a reason must be one of the references
       by("Post. 9");
     };

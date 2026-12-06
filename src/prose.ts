@@ -55,8 +55,14 @@ function write(model: ProofModel, wording: Wording): { steps: ProseStep[]; concl
     [...byId.values()].find(
       (o) => o.kind === "segment" && ((o.ends[0] === a && o.ends[1] === b) || (o.ends[0] === b && o.ends[1] === a)),
     )?.id ?? a + b;
-  const side = (kit: Kit, id: string, label?: string): Run[] =>
-    id.includes(SUM) || id === RIGHT ? wording.sum(partsOf(id), kit) : byId.get(id)?.kind === "angle" ? wording.angle(id, kit) : [ref(id, label)];
+  /** One side of an equality or inequality, its angles named as written there (`label`: "ACD+BCA"). */
+  const side = (kit: Kit, id: string, label?: string): Run[] => {
+    const names = label?.split(SUM) ?? [];
+    const as = new Map(kit.as);
+    partsOf(id).forEach((p, j) => names[j]?.length === 3 && byId.get(p)?.kind === "angle" && as.set(p, names[j]));
+    const here: Kit = { ...kit, as };
+    return id.includes(SUM) || id === RIGHT ? wording.sum(partsOf(id), here) : byId.get(id)?.kind === "angle" ? wording.angle(id, here) : [ref(id, label)];
+  };
   // Non-breaking spaces keep an equality on one line.
   // Angles are named as the wording names them ("the angle DAF", "∠DAF").
   const eqIn = (kit: Kit) => (e: Equality, written?: [string, string]): Run[] => [
@@ -73,7 +79,21 @@ function write(model: ProofModel, wording: Wording): { steps: ProseStep[]; concl
     refs: (ids) => list(ids.map((id) => [ref(id)])),
     distance: (a, b) => ref(segmentId(a, b), a + b),
     eq: (e, written) => eqIn(k)(e, written),
+    magnitude: (id, written) => side(k, id, written),
     endOf: (line) => model.objects.find((e) => e.kind === "end" && e.line === line)!.id,
+  };
+
+  /** A kit naming angles as a step writes them (DBA, ABC), not by their ids (∠ABD, ∠CBA). */
+  const namedAs = (ids: string[], written: string[]): Kit => {
+    const as = new Map<string, string>();
+    ids.forEach((id, i) => {
+      const names = written[i].split(SUM);
+      partsOf(id).forEach((p, j) => names[j]?.length === 3 && byId.get(p)?.kind === "angle" && as.set(p, names[j]));
+    });
+    const named: Kit = { ...k, as };
+    named.eq = eqIn(named);
+    named.magnitude = (id) => side(named, id);
+    return named;
   };
 
   const sentence = (step: Step): Run[] => {
@@ -94,17 +114,11 @@ function write(model: ProofModel, wording: Wording): { steps: ProseStep[]; concl
         if (o.kind !== "meet") throw new Error(`No sentence for letting a ${o.kind}`);
         return wording.meet(o, k);
       }
-      case "claim": {
-        // Angles named as the claim writes them (DBA, ABC), not by their ids (∠ABD, ∠CBA).
-        const as = new Map<string, string>();
-        [step.claim.left, step.claim.right].forEach((id, i) => {
-          const names = step.written[i].split(SUM);
-          partsOf(id).forEach((p, j) => names[j]?.length === 3 && byId.get(p)?.kind === "angle" && as.set(p, names[j]));
-        });
-        const named: Kit = { ...k, as };
-        named.eq = eqIn(named);
-        return wording.claim(step, named);
-      }
+      case "claim":
+        return wording.claim(step, namedAs([step.claim.left, step.claim.right], step.written));
+      case "compare":
+        // Each side named as written: the same angle may be written two ways (ACB, BCA in I.17).
+        return wording.compare(step, k);
       case "apply":
         return wording.reuse(step, k);
       case "superpose":

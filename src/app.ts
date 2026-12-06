@@ -113,10 +113,11 @@ function runsTo(parent: HTMLElement, runs: Run[]) {
     if ("text" in r) {
       if (!r.eq) parent.append(r.text);
       else {
-        // Pointing at it shows both sides: sums by their angles.
-        const sign = mentionOf(h("span", "mention mention-eq", "="), r.eq.flatMap(partsOf).filter((p) => p !== RIGHT));
-        sign.setAttribute("aria-label", `${r.eq[0]} equals ${r.eq[1]}`);
-        parent.append(r.text.slice(0, 1), sign, r.text.slice(2));
+        // Pointing at it shows both sides: sums by their angles. The sign is "=", "<", or words ("is greater than").
+        const said = r.text.replace(/^\u00a0|\u00a0$/g, "");
+        const sign = mentionOf(h("span", "mention mention-eq", said), r.eq.flatMap(partsOf).filter((p) => p !== RIGHT));
+        sign.setAttribute("aria-label", `${r.eq[0]} ${said === "=" ? "equals" : said} ${r.eq[1]}`);
+        parent.append(r.text.startsWith("\u00a0") ? "\u00a0" : "", sign, r.text.endsWith("\u00a0") ? "\u00a0" : "");
       }
     } else parent.append(mentionOf(h("i", `mention text-${r.tone}`, r.label ?? r.ref), [r.ref]));
   }

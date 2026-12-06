@@ -55,6 +55,10 @@ const references = {
     name: "Common notion 3",
     text: "If equals be subtracted from equals, the remainders are equal.",
   },
+  "C.N. 5": {
+    name: "Common notion 5",
+    text: "The whole is greater than the part.",
+  },
   "C.N. 4": {
     name: "Common notion 4",
     text: "Things which coincide with one another are equal to one another.",
@@ -91,6 +95,18 @@ const references = {
     text: "To draw a straight line at right angles to a given straight line from a given point on it.",
     gloss: "From a point on a line, a perpendicular can always be raised.",
   },
+  "I.15": {
+    name: "Proposition 15",
+    text: "If two straight lines cut one another, they make the vertical angles equal to one another.",
+    gloss: "Where two lines cross, the opposite angles are equal.",
+  },
+  "I.16": {
+    name: "Proposition 16",
+    text:
+      "In any triangle, if one of the sides be produced, the exterior angle is greater than either of the interior " +
+      "and opposite angles.",
+    gloss: "An angle outside a triangle, next to one of its sides produced, beats either angle across from it.",
+  },
   "I.13": {
     name: "Proposition 13",
     text:
@@ -125,6 +141,18 @@ const unstated = {
       "That two straight lines cannot enclose a space is not among Euclid's postulates; Heath thinks the sentence " +
       "was added by a later editor. It needs that only one straight line joins two points, which the first " +
       "postulate is read to say but does not state.",
+  },
+  unequalsAdded: {
+    name: "Not stated by Euclid",
+    text:
+      "Euclid adds the same angle to two unequal ones and takes the sums to be unequal the same way. His common " +
+      "notions speak only of equals added to equals; this one, for unequals, was added to the list by later editors.",
+  },
+  equalsReplaced: {
+    name: "Not stated by Euclid",
+    text:
+      "Euclid puts one thing in the place of another equal to it in an inequality: what is greater than one of " +
+      "two equal things is greater than the other. He uses it throughout without stating it.",
   },
 } satisfies Record<string, Reference>;
 

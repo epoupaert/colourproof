@@ -415,7 +415,28 @@ export type Grounds =
    * Two angles a straight line makes standing on another (I.13): together, two right angles. The
    * line standing, and the line it stands on.
    */
-  | { kind: "onLine"; angles: [string, string]; standing: string; on: string };
+  | { kind: "onLine"; angles: [string, string]; standing: string; on: string }
+  /** Vertical angles (I.15): one vertex, each arm running on from the other's. */
+  | { kind: "vertical"; angles: [string, string] };
+
+/** One magnitude greater than another (I.16: ACD > BAE); `said` "less" when written the other way (I.17). */
+export interface Unequal extends Greater {
+  said?: "less";
+}
+
+/** Why one magnitude is greater than another. */
+export type CompareGrounds =
+  /**
+   * The whole is greater than the part (C.N. 5): a whole angle and an angle inside it, and the
+   * equality that puts the claimed one in the part's place, if any (I.16: ECF = BAE).
+   */
+  | { kind: "part"; whole: string; part: string; equal?: Equality }
+  /** An exterior angle of a triangle, greater than an interior and opposite one (I.16). */
+  | { kind: "exterior"; triangle: string }
+  /** The same angles added to each side of an inequality: `from`, and what is added. */
+  | { kind: "added"; from: Unequal; added: string[] }
+  /** One side of an inequality replaced by what it equals: `from`, and that equality. */
+  | { kind: "substituted"; from: Unequal; equal: Equality };
 
 export interface Equilateral {
   kind: "equilateral";
@@ -499,7 +520,13 @@ export interface AngleSum {
   on: string;
 }
 
-export type Conclusion = Equilateral | PlacedEqual | CutOff | BisectedAngle | BisectedLine | Congruent | EqualAngles | Perpendicular | AngleSum;
+/** "The angle ACD is greater than the angle BAC" (I.16); "the angles ABC, BCA are less than two right angles" (I.17). */
+export interface Unequality {
+  kind: "unequal";
+  claim: Unequal;
+}
+
+export type Conclusion = Equilateral | PlacedEqual | CutOff | BisectedAngle | BisectedLine | Congruent | EqualAngles | Perpendicular | AngleSum | Unequality;
 
 /**
  * A hypothesis on the givens: one line greater than another (I.3: AB the greater, CF the less), or
@@ -561,6 +588,16 @@ export type Step =
       /** How the author wrote the two segments ("CA" for the segment AC). */
       written: [string, string];
       grounds?: Grounds;
+      objects: string[];
+      justification: Justification;
+    }
+  /** "The angle ACD is greater than the angle BAE": one magnitude greater than another. */
+  | {
+      kind: "compare";
+      claim: Unequal;
+      /** How the author wrote the greater and the less ("ABC+BCA"). */
+      written: [string, string];
+      grounds: CompareGrounds;
       objects: string[];
       justification: Justification;
     }
@@ -628,7 +665,7 @@ export function conclusionSegments(model: ProofModel): string[] {
   if (c.kind === "bisectedAngle") return [c.by];
   if (c.kind === "bisectedLine") return [c.segment, ...c.halves];
   if (c.kind === "congruent") return c.base;
-  if (c.kind === "equalAngles" || c.kind === "angleSum") return [];
+  if (c.kind === "equalAngles" || c.kind === "angleSum" || c.kind === "unequal") return [];
   if (c.kind === "perpendicular") return [c.line];
   const [a, b, v] = c.vertices;
   return [segmentBetween(a, b), segmentBetween(b, v), segmentBetween(v, a)].filter((x): x is string => !!x);

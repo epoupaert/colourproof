@@ -3,7 +3,7 @@
 // today's terms. Others (Byrne's, with signs for letters) can be added as another entry.
 
 import { ANGLE, angleName, OUTSIDE, partsOf, RIGHT } from "./model";
-import type { AcrossPoint, AlongPoint, Circle, Conclusion, Equality, Extension, GeoObject, MeetPoint, Perpendicular, ProofModel, Step } from "./model";
+import type { AcrossPoint, AlongPoint, Circle, Conclusion, Equality, Unequal, Extension, GeoObject, MeetPoint, Perpendicular, ProofModel, Step } from "./model";
 import type { Run } from "./prose";
 
 type Claim = Extract<Step, { kind: "claim" }>;
@@ -11,9 +11,10 @@ type Apply = Extract<Step, { kind: "apply" }>;
 type Superpose = Extract<Step, { kind: "superpose" }>;
 type Coincide = Extract<Step, { kind: "coincide" }>;
 type Right = Extract<Step, { kind: "right" }>;
+type Compare = Extract<Step, { kind: "compare" }>;
 
 /** A theorem shows something about what it is given; a problem builds something. */
-export const isTheorem = (model: ProofModel): boolean => ["congruent", "equalAngles", "angleSum"].includes(model.conclusion.kind);
+export const isTheorem = (model: ProofModel): boolean => ["congruent", "equalAngles", "angleSum", "unequal"].includes(model.conclusion.kind);
 
 /**
  * The triangle moved, and the one it is moved onto, by their names (ABC, even when B goes first),
@@ -33,6 +34,10 @@ const writtenOf = (k: Kit, i: number): [string, string] | undefined => {
   const g = k.model.steps[0];
   return g.kind === "given" ? g.written?.[i] : undefined;
 };
+
+/** Runs that open a sentence: "the angle AEB …" → "The angle AEB …". */
+const upper = (runs: Run[]): Run[] =>
+  runs.map((r, i) => (i === 0 && "text" in r ? { ...r, text: r.text.charAt(0).toUpperCase() + r.text.slice(1) } : r));
 
 /** Runs opened with some words: "Let " + "the angle BAC". */
 const cap = (runs: Run[], before: string): Run[] => [{ text: before }, ...runs];
@@ -58,7 +63,24 @@ export interface Kit {
   endOf(line: string): string;
   /** How the step being written names angles, where it differs from their ids (DBA for ∠ABD). */
   as?: Map<string, string>;
+  /** A line, an angle or angles taken together, as the wording names them (as `written`, if given). */
+  magnitude(id: string, written?: string): Run[];
 }
+
+/** Whether a magnitude is several things (angles taken together, two right angles): "are", not "is". */
+const many = (id: string) => partsOf(id).length > 1;
+
+/**
+ * An inequality as it is claimed: "X is greater than Y", or "Y is less than X" (I.17); the words
+ * or sign in the middle point at both sides.
+ */
+const unequal = (c: Unequal, k: Kit, words: boolean, written?: [string, string]): Run[] => {
+  const less = c.said === "less";
+  const [first, second] = less ? [c.less, c.greater] : [c.greater, c.less];
+  const [w1, w2] = written ? (less ? [written[1], written[0]] : written) : [];
+  const verb = words ? `${many(first) ? "are" : "is"} ${less ? "less" : "greater"} than` : less ? "<" : ">";
+  return [...k.magnitude(first, w1), { text: `\u00a0${verb}\u00a0`, eq: [first, second] }, ...k.magnitude(second, w2)];
+};
 
 /** An angle's name as the step writes it: "DBA". */
 const nameOf = (id: string, k: Kit) => k.as?.get(id) ?? angleName(id);
@@ -92,6 +114,8 @@ export interface Wording {
   claim(step: Claim, k: Kit): Run[];
   /** Two adjacent angles shown equal, so right (Def. 10). */
   right(step: Right, k: Kit): Run[];
+  /** One magnitude greater than another. */
+  compare(step: Compare, k: Kit): Run[];
   conclusion(c: Conclusion, k: Kit): Run[];
 }
 
@@ -215,6 +239,10 @@ const HEATH: Record<string, string> = {
   "I.12": "To a given infinite straight line, from a given point which is not on it, to draw a perpendicular straight line.",
   "I.13": "If a straight line set up on a straight line make angles, it will make either two right angles or angles equal to two right angles.",
   "I.15": "If two straight lines cut one another, they make the vertical angles equal to one another.",
+  "I.16":
+    "In any triangle, if one of the sides be produced, the exterior angle is greater than either of the interior and " +
+    "opposite angles.",
+  "I.17": "In any triangle two angles taken together in any manner are less than two right angles.",
   "I.5":
     "In isosceles triangles the angles at the base are equal to one another, and, if the equal straight lines be " +
     "produced further, the angles under the base will be equal to one another.",
@@ -242,6 +270,7 @@ export const euclid: Wording = {
       equalAngles: "If two triangles have their three sides equal, they have the angles equal.",
       perpendicular: "To draw a straight line at right angles to a given straight line.",
       angleSum: "If a straight line set up on a straight line make angles, they are equal to two right angles.",
+      unequal: "One thing is greater than another.",
     }[model.conclusion.kind],
   close: (model) => (isTheorem(model) ? "Q.E.D." : "Q.E.F."),
   angle: (id, k) => [k.t("the angle "), k.ref(id, nameOf(id, k))],
@@ -282,6 +311,8 @@ export const euclid: Wording = {
     if (objects.length === 1 && objects[0].kind === "angle") {
       return [...cap(euclid.angle(objects[0].id, k), "Let "), k.t(" be the given rectilineal angle.")];
     }
+    // "Let ABC be a triangle."
+    if (objects.length === 1 && objects[0].kind === "triangle" && !conditions?.length) return [k.t("Let "), k.ref(objects[0].id), k.t(" be a triangle.")];
     // "Let any straight line AB set up on the straight line CD make the angles CBA, ABD."
     const stands = standing(objects);
     if (stands) {
@@ -409,6 +440,8 @@ export const euclid: Wording = {
       const result = bases ? [k.t("the base "), ...eq.flatMap((r, i) => (i === 2 ? [k.t("the base "), r] : [r]))] : eq;
       return [k.t("Since "), ...said(sides[0]), k.t(", "), ...said(sides[1]), k.t(", and "), ...last, k.t(", "), ...result, k.t(".")];
     }
+    // "The angle AEB = the angle FEC, for they are vertical angles."
+    if (g?.kind === "vertical") return [...upper(eq), k.t(", for they are vertical angles.")];
     // "Since the angle CBE = the angles CBA, ABE, let the angle EBD be added to each; therefore …"
     if (g?.kind === "added") {
       return [k.t("Since "), ...k.eq(g.base), k.t(", let "), ...euclid.sum(g.added, k), k.t(" be added to each; therefore "), ...eq, k.t(".")];
@@ -443,8 +476,33 @@ export const euclid: Wording = {
     k.t("And they are adjacent angles; therefore each of the angles "), k.ref(step.angles[0], angleName(step.angles[0])), k.t(", "),
     k.ref(step.angles[1], angleName(step.angles[1])), k.t(" is right."),
   ],
+  compare(step, k) {
+    const said = unequal(step.claim, k, true, step.written);
+    const g = step.grounds;
+    switch (g.kind) {
+      // "But the angle ACD is greater than the angle ECF; therefore the angle ACD is greater than the angle BAE."
+      case "part":
+        return g.equal
+          ? [k.t("But "), ...unequal({ kind: "greater", greater: g.whole, less: g.part }, k, true), k.t("; therefore "), ...said, k.t(".")]
+          : [...upper(said), k.t(", the whole than the part.")];
+      // "Since the angle ACD is an exterior angle of the triangle ABC, it is greater than the interior and opposite angle ABC."
+      case "exterior":
+        return [
+          k.t("Since "), ...euclid.angle(step.claim.greater, k), k.t(" is an exterior angle of the triangle "), k.ref(g.triangle),
+          k.t(", it is greater than the interior and opposite angle "), k.ref(step.claim.less, nameOf(step.claim.less, k)), k.t("."),
+        ];
+      // "Let the angle ACB be added to each; therefore the angles ACD, ACB are greater than the angles ABC, BCA."
+      case "added":
+        return [k.t("Let "), ...euclid.sum(g.added, k), k.t(" be added to each; therefore "), ...said, k.t(".")];
+      // "Therefore the angles ABC, BCA are less than two right angles."
+      case "substituted":
+        return [k.t("Therefore "), ...said, k.t(".")];
+    }
+  },
   conclusion(c, k) {
     switch (c.kind) {
+      case "unequal":
+        return [k.t("Therefore "), ...unequal(c.claim, k, true), k.t(".")];
       case "equilateral":
         return [k.t("Therefore the triangle "), k.ref(c.vertices.join("")), k.t(" is equilateral.")];
       case "placedEqual":
@@ -520,6 +578,8 @@ const MODERN: Record<string, string> = {
   "I.12": "Draw the perpendicular to a given line from a given point not on it.",
   "I.15": "Where two lines cross, the opposite angles are equal.",
   "I.5": "In a triangle with two equal sides, the angles opposite them are equal.",
+  "I.16": "Extend a side of a triangle: the angle outside is greater than either angle inside opposite it.",
+  "I.17": "Any two angles of a triangle add up to less than 180°.",
 };
 
 export const modern: Wording = {
@@ -537,6 +597,7 @@ export const modern: Wording = {
       equalAngles: "If two triangles have their three sides equal, their angles are equal.",
       perpendicular: "Draw a line perpendicular to a given line.",
       angleSum: "A line standing on a straight line makes two angles that add up to 180°.",
+      unequal: "One thing is greater than another.",
     }[model.conclusion.kind],
   close: () => "∎",
   angle: (id, k) => [k.ref(id, ANGLE + nameOf(id, k))],
@@ -559,6 +620,8 @@ export const modern: Wording = {
     if (conditions && objects.every((o) => o.kind === "triangle")) {
       return [k.t("Let "), ...k.refs(objects.map((o) => o.id)), k.t(" be triangles with "), ...k.list(conditions.map((c, i) => k.eq(c, writtenOf(k, i)))), k.t(".")];
     }
+    // "Let ABC be a triangle."
+    if (objects.length === 1 && objects[0].kind === "triangle" && !conditions?.length) return [k.t("Let "), k.ref(objects[0].id), k.t(" be a triangle.")];
     // "Let ∠BAC be an angle."
     if (objects.length === 1 && objects[0].kind === "angle") return [k.t("Let "), ...modern.angle(objects[0].id, k), k.t(" be an angle.")];
     // "Let AB stand on the line CD at B, making ∠CBA and ∠ABD."
@@ -686,6 +749,8 @@ export const modern: Wording = {
         ? [...modern.angle(made.whole, k), k.t(" is made of "), ...k.list(made.parts.map((a) => modern.angle(a, k))), k.t("; adding "), ...added, k.t(" to both, "), ...eq, k.t(".")]
         : [k.t("Adding "), ...added, k.t(" to both sides of "), ...k.eq(g.base), k.t(" gives "), ...eq, k.t(".")];
     }
+    // "∠AEB = ∠FEC, as vertical angles."
+    if (g?.kind === "vertical") return [...eq, k.t(", as vertical angles.")];
     // "Taking ∠AED from both sides leaves ∠CEA = ∠DEB."
     if (g?.kind === "taken") return [k.t("Taking "), ...k.list(g.taken.map((a) => modern.angle(a, k))), k.t(" from both sides leaves "), ...eq, k.t(".")];
     // "AE stands on the line CD, so ∠CEA + ∠AED = 180°."
@@ -711,8 +776,30 @@ export const modern: Wording = {
     ...modern.angle(step.angles[0], k), k.t(" and "), ...modern.angle(step.angles[1], k), k.t(" are equal and side by side on "), k.ref(step.on),
     k.t(", so each is a right angle."),
   ],
+  compare(step, k) {
+    const said = unequal(step.claim, k, false, step.written);
+    const g = step.grounds;
+    switch (g.kind) {
+      // "∠ACD > ∠ECF, the whole than its part, and ∠ECF = ∠BAE, so ∠ACD > ∠BAE."
+      case "part":
+        return g.equal
+          ? [...unequal({ kind: "greater", greater: g.whole, less: g.part }, k, false), k.t(", the whole than its part, and "), ...k.eq(g.equal), k.t(", so "), ...said, k.t(".")]
+          : [...said, k.t(": the whole is greater than its part.")];
+      // "∠ACD is an exterior angle of ABC, so ∠ACD > ∠ABC."
+      case "exterior":
+        return [...modern.angle(step.claim.greater, k), k.t(" is an exterior angle of "), k.ref(g.triangle), k.t(", so "), ...said, k.t(".")];
+      // "Adding ∠ACB to both, ∠ACD + ∠ACB > ∠ABC + ∠BCA."
+      case "added":
+        return [k.t("Adding "), ...k.list(g.added.map((a) => modern.angle(a, k))), k.t(" to both, "), ...said, k.t(".")];
+      // "Since ∠ACD + ∠ACB = 180°, ∠ABC + ∠BCA < 180°."
+      case "substituted":
+        return [k.t("Since "), ...k.eq(g.equal), k.t(", "), ...said, k.t(".")];
+    }
+  },
   conclusion(c, k) {
     switch (c.kind) {
+      case "unequal":
+        return [k.t("Hence "), ...unequal(c.claim, k, false), k.t(".")];
       case "equilateral":
         return [k.t("Hence the triangle "), k.ref(c.vertices.join("")), k.t(" is equilateral.")];
       case "placedEqual":
