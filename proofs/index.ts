@@ -6,6 +6,7 @@ import I4 from "./I.4";
 import I8 from "./I.8";
 import I9 from "./I.9";
 import I10 from "./I.10";
+import I11 from "./I.11";
 
 /** The propositions the app offers, in order. */
-export const PROOFS: ProofModel[] = [I1, I2, I3, I4, I8, I9, I10];
+export const PROOFS: ProofModel[] = [I1, I2, I3, I4, I8, I9, I10, I11];

@@ -270,10 +270,10 @@ export function random(seed: string): () => number {
 }
 
 /** The variables of a figure: a free point's place, a point's place along its line, a direction. */
-type Variable = { id: string; kind: "point" } | { id: string; kind: "along" } | { id: string; kind: "turn" };
+type Variable = { id: string; kind: "point" } | { id: string; kind: "along" } | { id: string; kind: "across" } | { id: string; kind: "turn" };
 
 const variablesOf = (model: ProofModel): Variable[] =>
-  model.objects.filter(isFree).map((o: GeoObject) => ({ id: o.id, kind: o.kind === "point" ? "point" : o.kind === "along" ? "along" : "turn" }) as Variable);
+  model.objects.filter(isFree).map((o: GeoObject) => ({ id: o.id, kind: o.kind === "point" || o.kind === "along" || o.kind === "across" ? o.kind : "turn" }) as Variable);
 
 /**
  * Free values (as `evaluate` reads them) from a vector of numbers, points placed in the frame:
@@ -285,6 +285,7 @@ function freeOf(vars: Variable[], xs: number[], frame: Frame): Record<string, Ve
   for (const v of vars) {
     if (v.kind === "point") free[v.id] = vec(frame.width * xs[k++], frame.height * xs[k++]);
     else if (v.kind === "along") free[v.id] = vec(0.1 + 0.8 * clamp01(xs[k++]), 0);
+    else if (v.kind === "across") free[v.id] = vec(0.1 + 0.8 * clamp01(xs[k++]), 0.05 + 0.6 * clamp01(xs[k++]));
     else free[v.id] = vec(xs[k++] * 2 * Math.PI, 0);
   }
   return free;
@@ -295,7 +296,7 @@ interface Frame {
   height: number;
   margin: number;
 }
-const dims = (vars: Variable[]) => vars.reduce((n, v) => n + (v.kind === "point" ? 2 : 1), 0);
+const dims = (vars: Variable[]) => vars.reduce((n, v) => n + (v.kind === "point" || v.kind === "across" ? 2 : 1), 0);
 
 /** The best figure found: free values fitted to the frame, and its score. */
 export function optimise(

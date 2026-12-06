@@ -235,6 +235,8 @@ export function createFigure(
   };
 
   const parts = new Map<string, Parts>();
+  // Angles shown right (Def. 10) are marked with a square corner, not an arc.
+  const right = new Set(model.steps.flatMap((s) => (s.kind === "right" ? s.angles : [])));
   // This proof's objects, and what its calls build inside (drawn when a call is opened), labelled as named here.
   const internals = callInternals(model);
   const inside = new Set(internals.map((o) => o.id));
@@ -579,7 +581,9 @@ export function createFigure(
             if (node) place(node, { points: s.pts.map((p) => `${p.x},${p.y}`).join(" ") });
           break;
         case "angle":
-          for (const node of [part.shape, part.hit]) if (node) place(node, { d: wedge(s, wedgeRadius(part.object, s, scene, view)) });
+          for (const node of [part.shape, part.hit]) {
+            if (node) place(node, { d: right.has(part.object) ? corner(s) : wedge(s, wedgeRadius(part.object, s, scene, view)) });
+          }
           break;
         case "motion": {
           // Drawn where the triangle is, and carried onto the other by one rigid motion: A to D, AB along DE.
@@ -647,6 +651,15 @@ export function createFigure(
     },
     bounds: () => box,
   };
+}
+
+/** A right angle's mark: a square in its corner. */
+function corner(s: { v: Vec; a: Vec; b: Vec }): string {
+  const r = Math.min(30, dist(s.v, s.a) * 0.6, dist(s.v, s.b) * 0.6);
+  const arm = (p: Vec) => scale(sub(p, s.v), r / Math.max(dist(s.v, p), 1e-6));
+  const [p, q] = [arm(s.a), arm(s.b)];
+  const [P, Q, R] = [add(s.v, p), add(s.v, q), add(add(s.v, p), q)];
+  return `M ${s.v.x} ${s.v.y} L ${P.x} ${P.y} L ${R.x} ${R.y} L ${Q.x} ${Q.y} Z`;
 }
 
 /** The path of an angle's wedge: from the vertex, out along one arm, round to the other. */

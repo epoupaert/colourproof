@@ -87,6 +87,7 @@ function write(model: ProofModel, wording: Wording): { steps: ProseStep[]; concl
       case "let": {
         const o = byId.get(step.objects[0])!;
         if (o.kind === "along") return wording.take(o, k);
+        if (o.kind === "across") return wording.across(o, k);
         if (o.kind !== "meet") throw new Error(`No sentence for letting a ${o.kind}`);
         return wording.meet(o, k);
       }
@@ -98,6 +99,8 @@ function write(model: ProofModel, wording: Wording): { steps: ProseStep[]; concl
         return wording.superpose(step, k);
       case "coincide":
         return wording.coincide(step, k);
+      case "right":
+        return wording.right(step, k);
     }
   };
 

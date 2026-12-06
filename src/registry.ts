@@ -70,7 +70,8 @@ function capabilitiesOf(proof: ProofModel): Capabilities {
   const takes = proof.steps[0].objects.map((id): Capabilities["takes"][number] => {
     const o = byId.get(id)!;
     if (o.kind === "segment") return { kind: "segment", id, ends: o.ends };
-    if (o.kind === "point") return { kind: "point", id };
+    // A given point on a given line (I.11's C) is a point it takes; no caller binds one yet.
+    if (o.kind === "point" || o.kind === "along") return { kind: "point", id };
     if (o.kind === "angle") return { kind: "angle", id, vertex: o.vertex, arms: o.arms };
     if (o.kind === "triangle") return { kind: "triangle", id, vertices: o.vertices };
     throw new Error(`${proof.id}: cannot take a ${o.kind}`);
@@ -109,7 +110,7 @@ function capabilitiesOf(proof: ProofModel): Capabilities {
     gives = { kind: c.kind, points: line.ends.filter((x) => !inputs.includes(x)), objects: [c.line] };
     facts = [{ kind: "eq", left: c.angles[0], right: c.angles[1] }];
   } else if (c.kind === "bisectedLine") {
-    gives = { kind: c.kind, points: [c.at], objects: [] };
+    gives = { kind: c.kind, points: [c.at], objects: [...c.halves] };
     facts = [{ kind: "eq", left: c.halves[0], right: c.halves[1] }];
   } else {
     const placed = byId.get(c.segment) as Extract<GeoObject, { kind: "segment" }>;

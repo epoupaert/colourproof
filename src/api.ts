@@ -1,7 +1,8 @@
 // The fluent API used to write a proof. It builds a ProofModel (plain data).
 
-import { dist, isLeftOf, vec } from "./geometry";
+import { cross, dist, isLeftOf, vec, type Vec } from "./geometry";
 import type { AssumptionName, RefName } from "./references";
+import type { Perpendicular } from "./model";
 import { register } from "./registry";
 import {
   ANGLE,
@@ -18,10 +19,12 @@ import {
   type CutOff,
   type EqualAngles,
   type Scene,
+  type Shape,
   choiceNeedsLine,
   choicePoints,
   chosen,
   evaluate,
+  placeAcross,
   isPoint,
   liesOn,
   type Choice,
@@ -48,22 +51,27 @@ export class SegmentSpec {
     readonly equalTo?: string,
     readonly within?: string,
     readonly midpoint?: string,
+    readonly perpendicular?: string,
   ) {}
   /** It starts at this point (one of its ends): "at the point A, AL …". */
   from(point: string): SegmentSpec {
-    return new SegmentSpec(this.ends, point, this.equalTo, this.within, this.midpoint);
+    return new SegmentSpec(this.ends, point, this.equalTo, this.within, this.midpoint, this.perpendicular);
   }
   /** It is equal to this segment. */
   equals(other: string): SegmentSpec {
-    return new SegmentSpec(this.ends, this.at, other, this.within, this.midpoint);
+    return new SegmentSpec(this.ends, this.at, other, this.within, this.midpoint, this.perpendicular);
   }
   /** It lies on this line, from one of its ends: "AE, cut off from AB". */
   on(line: string): SegmentSpec {
-    return new SegmentSpec(this.ends, this.at, this.equalTo, line, this.midpoint);
+    return new SegmentSpec(this.ends, this.at, this.equalTo, line, this.midpoint, this.perpendicular);
   }
   /** As a conclusion: it has been cut in half at this point. */
   bisectedAt(point: string): SegmentSpec {
-    return new SegmentSpec(this.ends, this.at, this.equalTo, this.within, point);
+    return new SegmentSpec(this.ends, this.at, this.equalTo, this.within, point, this.perpendicular);
+  }
+  /** As a conclusion: it stands at right angles on this line (I.11, I.12). */
+  perpendicularTo(line: string): SegmentSpec {
+    return new SegmentSpec(this.ends, this.at, this.equalTo, this.within, this.midpoint, line);
   }
 }
 
@@ -115,6 +123,11 @@ export class PointSpec {
   /** The one that is not this point. */
   otherThan(point: string): PointSpec {
     return this.where({ kind: "otherThan", point });
+  }
+  /** On the other side of a line from this point (I.12: D, across AB from C). */
+  awayFrom(point: string, line: string): PointSpec {
+    const [from, to] = [...line];
+    return this.where({ kind: "awayFrom", point, from, to });
   }
 }
 
@@ -207,7 +220,7 @@ export const triangle = (a: string, b: string, c: string): TriangleSpec => new T
 /** Euclid's postulates. */
 export const Post = { 1: "Post. 1", 2: "Post. 2", 3: "Post. 3" } as const satisfies Record<number, RefName>;
 /** Euclid's definitions. */
-export const Def = { 15: "Def. 15" } as const satisfies Record<number, RefName>;
+export const Def = { 10: "Def. 10", 15: "Def. 15" } as const satisfies Record<number, RefName>;
 /** Euclid's common notions. */
 export const CN = { 1: "C.N. 1", 3: "C.N. 3", 4: "C.N. 4" } as const satisfies Record<number, RefName>;
 /** Propositions cited for what they state (a theorem used in a claim, like I.4 in I.10). */
@@ -230,6 +243,12 @@ export const atRandom = (): Justification => ({ kind: "atRandom" });
 export const eq = (left: string, right: string): Equality => ({ kind: "eq", left, right });
 /** A hypothesis: the first line is greater than the second (I.3: `greater("AB", "CF")`). */
 export const greater = (line: string, than: string): Greater => ({ kind: "greater", greater: line, less: than });
+/** Two adjacent angles, each right (Def. 10): `rightAngles("DCF", "ECF")`. */
+export interface RightAngles {
+  kind: "right";
+  angles: [string, string];
+}
+export const rightAngles = (a: string, b: string): RightAngles => ({ kind: "right", angles: [a, b] });
 
 // ---- The builder -------------------------------------------------------------
 
@@ -273,9 +292,11 @@ class ProofBuilder {
     const list = Array.isArray(specs) ? specs : [specs];
     const pointsOf = (s: SegmentSpec | PointSpec | AngleSpec | TriangleSpec) =>
       s.kind === "point" ? [s.name] : s.kind === "angle" ? s.points : s.kind === "triangle" ? s.vertices : s.ends;
+    // A given point on a given line (I.11's C on AB) is placed along it, once the line is there.
+    const onLine = new Set(list.flatMap((s) => (s.kind === "point" && s.onObjects.length ? [s.name] : [])));
     const names = [...new Set(list.flatMap(pointsOf))];
     for (const p of names) {
-      if (this.find(p)) continue;
+      if (this.find(p) || onLine.has(p)) continue;
       const held = this.holdBy(p, conditions, at);
       if (held) continue;
       const pos = positions[p];
@@ -283,6 +304,12 @@ class ProofBuilder {
       this.add({ kind: "point", id: p, introducedAt: at, initial: vec(pos[0], pos[1]) });
     }
     const ids = list.map((s) => {
+      if (s.kind === "point" && s.onObjects.length) {
+        if (s.onObjects.length !== 1) throw new Error(`given ${s.name}: a given point lies on one line`);
+        if (!this.findSegment(s.onObjects[0])) throw new Error(`given ${s.name}: give the line ${s.onObjects[0]} before the point on it`);
+        this.placeOn(s.name, s.onObjects[0], at);
+        return s.name;
+      }
       if (s.kind === "point") return s.name;
       if (s.kind === "angle") {
         // "Let the angle BAC be the given rectilineal angle": its vertex, its arms, and the angle.
@@ -501,6 +528,8 @@ class ProofBuilder {
     const at = this.steps.length;
     const name = spec.name;
     if (spec.onObjects.length === 1 && justification.kind === "atRandom") return this.takeOn(name, spec.onObjects[0], at);
+    const away = spec.choices.find((c) => c.kind === "awayFrom");
+    if (spec.onObjects.length === 0 && justification.kind === "atRandom" && away?.kind === "awayFrom") return this.takeAcross(name, away, at);
     if (spec.onObjects.length === 1) throw new Error(`let ${name}: a point on one line only is taken anywhere on it: atRandom()`);
     if (spec.onObjects.length !== 2) throw new Error(`let ${name}: a point must be on exactly two objects`);
     const on = spec.onObjects.map((id) => this.findCurve(id)) as [GeoObject, GeoObject];
@@ -531,7 +560,14 @@ class ProofBuilder {
 
   /** "Let a point D be taken at random on AB": where the author placed it, on the line. */
   private takeOn(name: string, lineName: string, at: number): this {
-    const line = this.segmentByName(lineName);
+    this.placeOn(name, lineName, at);
+    this.steps.push({ kind: "let", objects: [name], justification: { kind: "atRandom" } });
+    return this;
+  }
+
+  /** A point anywhere on a line, or on a part of one (AC of AB), where the author placed it. */
+  private placeOn(name: string, lineName: string, at: number): void {
+    const line = this.lineOrPart(lineName, at);
     const p = this.positions?.[name];
     if (!p) throw new Error(`layout: no position for point ${name}, taken on ${lineName}`);
     const scene = evaluate({ objects: this.objects });
@@ -541,6 +577,21 @@ class ProofBuilder {
     const t = ((p[0] - a.p.x) * ab.x + (p[1] - a.p.y) * ab.y) / (ab.x * ab.x + ab.y * ab.y);
     if (t <= 0 || t >= 1) throw new Error(`layout: ${name} is not on ${lineName}, between its ends`);
     this.add({ kind: "along", id: name, introducedAt: at, line: line.id, t });
+  }
+
+  /** "Let a point D be taken at random on the other side of AB": where the author placed it, kept there. */
+  private takeAcross(name: string, away: Extract<Choice, { kind: "awayFrom" }>, at: number): this {
+    const line = this.segmentByName(away.from + away.to);
+    this.expectPoint(away.point);
+    const p = this.positions?.[name];
+    if (!p) throw new Error(`layout: no position for point ${name}, taken across ${line.id}`);
+    const scene = evaluate({ objects: this.objects });
+    const probe = { kind: "across", id: name, introducedAt: at, line: line.id, from: away.point, s: 0, d: 0 } as const;
+    const { x: s, y: d } = placeAcross(probe, scene, vec(p[0], p[1]));
+    const [a, b, c] = [line.ends[0], line.ends[1], away.point].map((x) => scene.get(x));
+    if (a?.kind !== "point" || b?.kind !== "point" || c?.kind !== "point") throw new Error(`let ${name}: ${line.id} or ${away.point} is not placed`);
+    if (cross(a.p, b.p, vec(p[0], p[1])) * cross(a.p, b.p, c.p) >= 0) throw new Error(`layout: ${name} is not on the other side of ${line.id} from ${away.point}`);
+    this.add({ ...probe, s, d });
     this.steps.push({ kind: "let", objects: [name], justification: { kind: "atRandom" } });
     return this;
   }
@@ -589,7 +640,11 @@ class ProofBuilder {
       if (fresh.length !== 1 || ends.length !== 2 || theirFresh.length !== 1) {
         fail(`the triangle ${name} must have one new point and the ends of a line`);
       }
-      if (!this.findSegment(ends.join(""))) fail(`there is no line ${ends.join("")} to construct it on; join ${ends.join(" and ")} first`);
+      try {
+        this.lineOrPart(ends.join(""), this.steps.length);
+      } catch {
+        fail(`there is no line ${ends.join("")} to construct it on; join ${ends.join(" and ")} first`);
+      }
       const inputs = bound({ [line.ends[0]]: ends[0], [line.ends[1]]: ends[1] });
       const triangle = proof.objects.find((o) => o.kind === "triangle")!.id;
       // Which side of the line, when the proposition leaves it open (I.1: above or below AB); here
@@ -632,7 +687,7 @@ class ProofBuilder {
         return fail('ask for one, e.g. segment("A", "E").on("AC").equals("DA")');
       }
       const name = spec.ends.join("");
-      const greater = this.segmentByName(spec.within);
+      const greater = this.lineOrPart(spec.within, this.steps.length);
       const start = spec.ends.find((e) => greater.ends.includes(e));
       if (!start) fail(`${name} must start at an end of ${spec.within}`);
       const fresh = spec.ends.find((e) => e !== start)!;
@@ -686,6 +741,17 @@ class ProofBuilder {
       return this;
     }
 
+    if (c.kind === "bisectedLine") {
+      if (!(spec instanceof SegmentSpec) || !spec.midpoint) return fail('ask for one, e.g. segment("E", "G").bisectedAt("H")');
+      const name = spec.ends.join("");
+      const fresh = spec.midpoint;
+      if (this.find(fresh)) fail(`${fresh} must be a new point, the middle of ${name}`);
+      const line = cap.takes.length === 1 && cap.takes[0].kind === "segment" ? cap.takes[0] : fail("cannot match what it takes yet");
+      this.lineOrPart(name, this.steps.length);
+      const inputs = bound({ [line.ends[0]]: spec.ends[0], [line.ends[1]]: spec.ends[1] });
+      return this.call(proof, inputs, { [c.at]: fresh }, {});
+    }
+
     throw new Error(`by(${proof.id}): cannot reuse ${proof.id} yet`);
   }
 
@@ -723,7 +789,8 @@ class ProofBuilder {
       if (o.kind === "segment") {
         const ends: [string, string] = [n(o.ends[0]), n(o.ends[1])];
         const existing = this.findSegment(ends.join(""));
-        renaming[o.id] = existing?.id ?? this.addSegment(new SegmentSpec(ends), at);
+        // Named there only (I.10's halves): named here, over the line they lie on.
+        renaming[o.id] = existing?.id ?? (o.overlay ? this.addOverlay(ends.join(""), at) : this.addSegment(new SegmentSpec(ends), at));
         if (!existing) created.push(renaming[o.id]);
       } else if (o.kind === "triangle") {
         const vertices = o.vertices.map(n) as [string, string, string];
@@ -754,7 +821,8 @@ class ProofBuilder {
    * Claim two segments are equal. Segments never drawn (e.g. BG) are added as overlays. Why it
    * holds is found from the reason and checked: see `ground`.
    */
-  claim(claim: Equality, justification: Justification): this {
+  claim(claim: Equality | RightAngles, justification: Justification): this {
+    if (claim.kind === "right") return this.right(claim, justification);
     const at = this.steps.length;
     const written: [string, string] = [claim.left, claim.right];
     // Three letters name an angle (DAF); two, a line.
@@ -764,6 +832,42 @@ class ProofBuilder {
     const eq: Equality = { kind: "eq", left, right };
     const grounds = this.ground(eq, justification, written);
     this.steps.push({ kind: "claim", claim: eq, written, ...(grounds ? { grounds } : {}), objects: [left, right], justification });
+    return this;
+  }
+
+  /**
+   * "Each of the angles DCF, ECF is right" (Def. 10): two angles at one vertex, with one arm in
+   * common and the others running on opposite ways along one straight line, already shown equal.
+   */
+  private right(claim: RightAngles, justification: Justification): this {
+    const said = `claim ${claim.angles.join(", ")} right`;
+    if (justification.kind !== "by" || justification.ref !== "Def. 10") throw new Error(`${said}: by(Def[10])`);
+    const [x, y] = claim.angles.map((n) => this.findAngle(n));
+    if (!x || !y) throw new Error(`${said}: show the angles equal first`);
+    const scene = evaluate({ objects: this.objects });
+    const facts = this.established();
+    const same = this.sameness(facts, scene);
+    const fact = facts.find((f) => (same.equal(f.left, x, scene) && same.equal(f.right, y, scene)) || (same.equal(f.left, y, scene) && same.equal(f.right, x, scene)));
+    if (!fact) throw new Error(`${said}: the angles ${claim.angles.join(" and ")} are not shown equal`);
+    const [l, r] = [x, y].map((id) => this.find(id) as Angle);
+    const common = l.arms.find((p) => r.arms.includes(p));
+    if (l.vertex !== r.vertex || !common) throw new Error(`${said}: the angles are not adjacent`);
+    const [p, q] = [l.arms.find((a) => a !== common)!, r.arms.find((a) => a !== common)!];
+    const at = (id: string) => {
+      const s = scene.get(id);
+      return s?.kind === "point" ? s.p : null;
+    };
+    const [P, V, Q] = [p, l.vertex, q].map(at);
+    if (!P || !V || !Q || Math.abs(dist(P, V) + dist(V, Q) - dist(P, Q)) > 1e-6 * dist(P, Q)) {
+      throw new Error(`${said}: ${p}${l.vertex}${q} is not a straight line, with ${l.vertex} between`);
+    }
+    // The line they stand on: a drawn line through both outer arms.
+    const on = this.objects.find((o) => {
+      const s = o.kind === "segment" && !o.overlay ? scene.get(o.id) : undefined;
+      return s?.kind === "segment" && [P, Q].every((m) => Math.abs(cross(s.a, s.b, m)) < 1e-6 * dist(s.a, s.b) ** 2);
+    });
+    if (!on) throw new Error(`${said}: no line is drawn through ${p} and ${q}`);
+    this.steps.push({ kind: "right", angles: [x, y], fact, on: on.id, objects: [x, y], justification });
     return this;
   }
 
@@ -879,12 +983,15 @@ class ProofBuilder {
       const [l, r] = [this.find(eq.left), this.find(eq.right)];
       if (l?.kind !== "angle" || r?.kind !== "angle") throw new Error(`${claimed}: I.8 shows two angles equal`);
       const [v, w] = [l.vertex, r.vertex];
-      const [[a1, b1], [a2, b2]] = [l.arms, r.arms];
-      const s1 = side(v, a1, w, a2);
-      const s2 = side(v, b1, w, b2);
-      const base = side(a1, b1, a2, b2);
-      if (!s1 || !s2 || !base) throw new Error(`${claimed}: the triangles ${a1}${v}${b1} and ${a2}${w}${b2} do not have their three sides equal`);
-      return { kind: "triangles", triangles: [a1 + v + b1, a2 + w + b2], sides: [s1, s2], base };
+      const [a1, b1] = l.arms;
+      // The other angle's arms matched either way (CHG and EHC: HC with HC, HG with HE).
+      for (const [a2, b2] of [r.arms, [...r.arms].reverse()]) {
+        const s1 = side(v, a1, w, a2);
+        const s2 = side(v, b1, w, b2);
+        const base = side(a1, b1, a2, b2);
+        if (s1 && s2 && base) return { kind: "triangles", triangles: [a1 + v + b1, a2 + w + b2], sides: [s1, s2], base };
+      }
+      throw new Error(`${claimed}: the triangles ${a1}${v}${b1} and ${r.arms[0]}${w}${r.arms[1]} do not have their three sides equal`);
     }
 
     // I.4: the claim is two bases; look for the vertex of each triangle opposite its base.
@@ -1011,6 +1118,20 @@ class ProofBuilder {
       conclusion = { kind: "equilateral", vertices: [a, b, c] } satisfies Equilateral;
       // The triangle appears with the last step, which establishes it.
       this.add({ kind: "triangle", id: a + b + c, introducedAt: this.steps.length - 1, vertices: [a, b, c] });
+    } else if (what.perpendicular) {
+      // "CF has been drawn at right angles to AB": it makes with AB adjacent angles shown right.
+      const name = what.ends.join("");
+      const line = this.segmentByName(name);
+      const to = this.segmentByName(what.perpendicular);
+      const right = this.steps.find((s): s is Extract<Step, { kind: "right" }> => {
+        if (s.kind !== "right" || s.on !== to.id) return false;
+        const [l, r] = s.angles.map((id) => this.find(id) as Angle);
+        const end = line.ends.find((e) => e !== l.vertex);
+        return line.ends.includes(l.vertex) && !!end && l.arms.includes(end) && r.arms.includes(end);
+      });
+      if (!right) throw new Error(`concludes: ${name} is not shown to make right angles with ${what.perpendicular}`);
+      const foot = (this.find(right.angles[0]) as Angle).vertex;
+      conclusion = { kind: "perpendicular", line: line.id, to: to.id, foot, angles: right.angles } satisfies Perpendicular;
     } else if (what.midpoint) {
       // "AB has been bisected at D": its two parts shown equal.
       const name = what.ends.join("");
@@ -1091,6 +1212,28 @@ class ProofBuilder {
     const seg = this.findSegment(name);
     if (!seg) throw new Error(`Unknown segment ${name}`);
     return seg;
+  }
+
+  /**
+   * A line by its name, or a part of one not drawn as such (AC of AB, with C on AB): named, and drawn
+   * over the line it lies on. Both its ends must lie on that line, between its ends, as placed.
+   */
+  private lineOrPart(name: string, at: number) {
+    const known = this.findSegment(name);
+    if (known) return known;
+    const ends = [...name];
+    if (ends.length !== 2) throw new Error(`Unknown segment ${name}`);
+    for (const p of ends) this.expectPoint(p);
+    const scene = evaluate({ objects: this.objects });
+    const [p, q] = ends.map((e) => scene.get(e));
+    const onLine = (x: Vec, s: Extract<Shape, { kind: "segment" }>) => Math.abs(dist(s.a, x) + dist(x, s.b) - dist(s.a, s.b)) < 1e-6 * dist(s.a, s.b);
+    const whole = this.objects.find((o) => {
+      const s = o.kind === "segment" && !o.overlay ? scene.get(o.id) : undefined;
+      return s?.kind === "segment" && p?.kind === "point" && q?.kind === "point" && onLine(p.p, s) && onLine(q.p, s);
+    });
+    if (!whole) throw new Error(`Unknown segment ${name}`);
+    this.addOverlay(name, at);
+    return this.segmentByName(name);
   }
 
   private addOverlay(name: string, at: number): string {

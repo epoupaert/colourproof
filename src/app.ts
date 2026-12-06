@@ -2,7 +2,7 @@ import "./style.css";
 import { PROOFS } from "../proofs";
 import { createFigure, frameFor, HOME, sameCamera, tones, VIEW, type Box, type Camera, type Tone, type View } from "./figure";
 import { dist, type Vec } from "./geometry";
-import { conclusionSegments, evaluate, holds, isFree, placeAlong, placePolar, type ProofModel, type Scene } from "./model";
+import { conclusionSegments, evaluate, holds, isFree, placeAcross, placeAlong, placePolar, type ProofModel, type Scene } from "./model";
 import { register } from "./registry";
 import { optimise } from "./layout";
 import { dragHint, eyebrow, prose, type ProseStep, type Reused, type Run } from "./prose";
@@ -401,6 +401,7 @@ function mount(model: ProofModel, kept?: Kept): Mounted {
     const o = model.objects.find((x) => x.id === id);
     if (o?.kind === "along") return placeAlong(o, evaluate(model, state.free), p);
     if (o?.kind === "polar") return placePolar(o, evaluate(model, state.free), p);
+    if (o?.kind === "across") return placeAcross(o, evaluate(model, state.free), p);
     return p;
   };
   const layers = new Map<number, Layer>();

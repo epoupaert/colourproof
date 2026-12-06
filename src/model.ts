@@ -39,6 +39,19 @@ export interface AlongPoint extends Base {
   t: number;
 }
 /**
+ * A point taken anywhere on the other side of a line from a point (I.12's D, across AB from C):
+ * where it lies along the line (s, 0 at its first end, 1 at its other) and how far from it (d), both
+ * in lengths of the line. The reader can move it anywhere on that side.
+ */
+export interface AcrossPoint extends Base {
+  kind: "across";
+  line: string;
+  /** The point it is away from. */
+  from: string;
+  s: number;
+  d: number;
+}
+/**
  * A given point held by conditions on another (I.4's E and F): at a given distance from a centre
  * (DE = AB), in a direction that is free (the reader turns it) or turned from a line by a given
  * angle (EDF = BAC, the same way round).
@@ -127,6 +140,7 @@ export interface Triangle extends Base {
 export type GeoObject =
   | FreePoint
   | AlongPoint
+  | AcrossPoint
   | PolarPoint
   | ApexPoint
   | MeetPoint
@@ -142,11 +156,11 @@ export type GeoObject =
 
 /** Objects that are points in the figure. */
 export const isPoint = (o: GeoObject): boolean =>
-  o.kind === "point" || o.kind === "along" || o.kind === "polar" || o.kind === "apex" || o.kind === "meet" || o.kind === "end" || o.kind === "result";
+  o.kind === "point" || o.kind === "along" || o.kind === "across" || o.kind === "polar" || o.kind === "apex" || o.kind === "meet" || o.kind === "end" || o.kind === "result";
 
 /** Points the reader can move: the given ones, those taken anywhere on a line, and those turned freely. */
 export const isFree = (o: GeoObject): boolean =>
-  o.kind === "point" || o.kind === "along" || (o.kind === "polar" && o.direction.kind === "free");
+  o.kind === "point" || o.kind === "along" || o.kind === "across" || (o.kind === "polar" && o.direction.kind === "free");
 
 /** An object a called proposition builds inside (I.2's circle γ inside I.3), as the figure draws it. */
 export type Internal = GeoObject & {
@@ -171,6 +185,7 @@ export function callInternals(model: Pick<ProofModel, "objects" | "steps">): Int
       switch (o.kind) {
         case "point":
         case "along":
+        case "across":
         case "polar":
         case "apex":
         case "result":
@@ -492,6 +507,11 @@ export type Step =
       objects: string[];
       justification: Justification;
     }
+  /**
+   * "Each of the angles DCF, ECF is right" (Def. 10): two adjacent angles on a straight line, shown
+   * equal. `fact` is that equality; `on`, the line they stand on.
+   */
+  | { kind: "right"; angles: [string, string]; fact: Equality; on: string; objects: string[]; justification: Justification }
   | {
       kind: "apply";
       /** The proposition reused as this one step. */
@@ -640,6 +660,13 @@ export function evaluate(
         scene.set(o.id, c && l0 && l1 && dir !== null ? { kind: "point", p: add(c, scale({ x: Math.cos(dir), y: Math.sin(dir) }, dist(l0, l1))) } : null);
         break;
       }
+      case "across": {
+        const l = scene.get(o.line);
+        const from = pt(o.from);
+        const { x: s, y: d } = free[o.id] ?? { x: o.s, y: o.d };
+        scene.set(o.id, l?.kind === "segment" && from ? { kind: "point", p: acrossAt(l.a, l.b, from, s, d) } : null);
+        break;
+      }
       case "apex": {
         const [b0, b1] = o.base.map(pt);
         const [r0, r1] = o.lengths.map(([x, y]) => {
@@ -737,6 +764,31 @@ export function sameAngle(x: Shape | null | undefined, y: Shape | null | undefin
   return (same(x1, y1) && same(x2, y2)) || (same(x1, y2) && same(x2, y1));
 }
 
+
+/**
+ * The point s along the line a → b and d away from it, on the side away from `from` (both in lengths
+ * of the line). When `from` is on the line, on its right.
+ */
+function acrossAt(a: Vec, b: Vec, from: Vec, s: number, d: number): Vec {
+  const len = dist(a, b);
+  const u = scale(sub(b, a), 1 / Math.max(len, 1e-9));
+  const n = { x: -u.y, y: u.x };
+  const side = cross(a, b, from) < 0 ? -1 : 1;
+  return add(add(a, scale(u, s * len)), scale(n, -side * d * len));
+}
+
+/** Where a point taken across a line goes when dragged to p: kept on its side, a little off the line. */
+export function placeAcross(o: AcrossPoint, scene: Scene, p: Vec): Vec {
+  const l = scene.get(o.line);
+  const from = scene.get(o.from);
+  if (l?.kind !== "segment" || from?.kind !== "point") return { x: o.s, y: o.d };
+  const len = Math.max(dist(l.a, l.b), 1e-9);
+  const u = scale(sub(l.b, l.a), 1 / len);
+  const n = { x: -u.y, y: u.x };
+  const side = cross(l.a, l.b, from.p) < 0 ? -1 : 1;
+  const rel = sub(p, l.a);
+  return { x: (rel.x * u.x + rel.y * u.y) / len, y: Math.max((-side * (rel.x * n.x + rel.y * n.y)) / len, 0.04) };
+}
 
 /** Where a point turned about its centre goes when dragged to p: its direction, as `evaluate` reads it (in x). */
 export function placePolar(o: PolarPoint, scene: Scene, p: Vec): Vec {

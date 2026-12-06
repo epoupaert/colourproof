@@ -23,7 +23,6 @@ export const BOOK_I = {
     5: "Base angles of an isosceles triangle",
     6: "Equal angles, equal sides",
     7: "Only one triangle on a base",
-    11: "Raise a perpendicular",
     12: "Drop a perpendicular",
     13: "Angles on a straight line",
     14: "Two angles that make a straight line",

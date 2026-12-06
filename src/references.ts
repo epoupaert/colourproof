@@ -28,6 +28,14 @@ const references = {
       "You can always draw a circle with a given centre through a given point. The distance must start at " +
       "the centre: Euclid's compass can't carry a length elsewhere.",
   },
+  "Def. 10": {
+    name: "Definition 10",
+    text:
+      "When a straight line set up on a straight line makes the adjacent angles equal to one another, each of " +
+      "the equal angles is right, and the straight line standing on the other is called a perpendicular to " +
+      "that on which it stands.",
+    gloss: "Two equal angles side by side on a straight line are right angles; the line standing on it is perpendicular.",
+  },
   "Def. 15": {
     name: "Definition 15",
     text:
