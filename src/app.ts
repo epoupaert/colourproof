@@ -2,7 +2,7 @@ import "./style.css";
 import { PROOFS } from "../proofs";
 import { createFigure, frameFor, HOME, sameCamera, tones, VIEW, type Box, type Camera, type Tone, type View } from "./figure";
 import { dist, type Vec } from "./geometry";
-import { ANGLE, conclusionSegments, evaluate, holds, partsOf, RIGHT, isFree, placeAcross, placeAlong, placePolar, type ProofModel, type Scene } from "./model";
+import { ANGLE, casesOf, conclusionSegments, evaluate, holds, partsOf, RIGHT, isFree, placeAcross, placeAlong, placePolar, supposedAt, type GeoObject, type ProofModel, type Scene } from "./model";
 import { register } from "./registry";
 import { optimise } from "./layout";
 import { dragHint, eyebrow, prose, type ProseStep, type Reused, type Run } from "./prose";
@@ -149,6 +149,13 @@ function claimedBy(model: ProofModel): Set<string> {
   else if (c.kind === "equalAngles") c.angles.forEach((id) => ids.add(id));
   else if (c.kind === "perpendicular") [c.foot, ...c.angles].forEach((id) => ids.add(id));
   else if (c.kind === "angleSum") [c.standing, ...c.angles].forEach((id) => ids.add(id));
+  else if (c.kind === "unequal") [c.claim.greater, c.claim.less].flatMap(partsOf).forEach((id) => id !== RIGHT && ids.add(id));
+  else if (c.kind === "straight") {
+    // The two lines, and the point they meet at.
+    const [a, b, d] = c.points;
+    for (const o of model.objects) if (o.kind === "segment" && o.ends.includes(b) && (o.ends.includes(a) || o.ends.includes(d))) ids.add(o.id);
+    c.points.forEach((p) => ids.add(p));
+  }
   return ids;
 }
 
@@ -878,21 +885,53 @@ function mount(model: ProofModel, kept?: Kept): Mounted {
   onMention = (ids) => set({ pointed: ids ? { ids, from: "text" } : null });
   const mentionNodes = () => document.querySelectorAll<HTMLElement>(".layout .mention");
 
+  // A case the figure cannot have (I.14): while the reader is inside it, the points it frees are
+  // drawn where it supposes them, and glide there and back as the reader enters and leaves it.
+  const freed = [...new Set(casesOf(model).flatMap((c) => c.relaxes.map((o) => o.id)))];
+  let drawnCase: GeoObject[] | undefined;
+  let drawnScene: Scene | null = null;
+  let gliding = 0;
+  const glide = (from: Scene, to: Scene, view: View) => {
+    cancelAnimationFrame(gliding);
+    const at = (s: Scene, id: string) => {
+      const p = s.get(id);
+      return p?.kind === "point" ? p.p : null;
+    };
+    const ids = freed.filter((id) => at(from, id) && at(to, id));
+    const start = performance.now();
+    const frame = (now: number) => {
+      const t = Math.min(1, (now - start) / 450);
+      const e = t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2;
+      const placed = ids.map((id): GeoObject => {
+        const [a, b] = [at(from, id)!, at(to, id)!];
+        const o = model.objects.find((x) => x.id === id)!;
+        return { kind: "point", id, introducedAt: o.introducedAt, initial: { x: a.x + (b.x - a.x) * e, y: a.y + (b.y - a.y) * e } };
+      });
+      figure.render(t < 1 ? evaluate(model, state.free, undefined, placed) : to, view);
+      if (t < 1) gliding = requestAnimationFrame(frame);
+    };
+    gliding = requestAnimationFrame(frame);
+  };
+
   function update() {
     // Reaching the conclusion of this proposition (not of one opened over it) finishes it.
     if (state.step === END) markFinished(model.id);
-    const scene = evaluate(model, state.free);
+    let scene = evaluate(model, state.free);
     const focus = state.hover ?? state.step;
     const stuck = blocked(scene);
     // Hovering a later step previews it. On the statement, and when the figure can't be built, only
     // what is given is drawn.
-    const reach = Math.min(Math.max(state.step, state.hover ?? -1, 0), last, stuck ? stuck.reach : Infinity);
+    // The conclusion is past the last step: past any case supposed there too (I.14), so drawn as it truly is.
+    const concluded = focus === END && !stuck;
+    const reach = concluded ? last + 1 : Math.min(Math.max(state.step, state.hover ?? -1, 0), last, stuck ? stuck.reach : Infinity);
+    const supposing = supposedAt(model, reach);
+    if (supposing) scene = evaluate(model, state.free, undefined, supposing);
     const pointed = state.pointed;
     const fromText = pointed?.from === "text";
     const plusPointed = (ids: Iterable<string>) => new Set([...ids, ...(pointed?.ids ?? [])]);
 
     // This page: always drawn as the reader left it (under a sheet, it is seen through it).
-    const atEnd = focus === END;
+    const atEnd = concluded || focus === END;
     const atStatement = focus === STATEMENT;
     const view: View = {
       reach,
@@ -908,7 +947,14 @@ function mount(model: ProofModel, kept?: Kept): Mounted {
       dim: !state.layer && (state.hover !== null || atEnd || fromText || state.card !== null),
       // A step that reuses a proposition, in focus: its construction lines, faintly.
     };
-    figure.render(scene, view);
+    const entering = supposing !== drawnCase && drawnScene && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (entering) glide(drawnScene!, scene, view);
+    else {
+      cancelAnimationFrame(gliding);
+      figure.render(scene, view);
+    }
+    drawnCase = supposing;
+    drawnScene = scene;
 
     // The sheet: the reused proposition's construction, on the same points, in its own colours.
     if (state.layer) {

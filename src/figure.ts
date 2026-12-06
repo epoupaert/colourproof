@@ -1,7 +1,7 @@
 // SVG rendering of a proof's figure, with dragging of the free points.
 
 import { add, dist, scale, sub, vec, type Vec } from "./geometry";
-import { callInternals, equalityGroups, isFree, liesOn, type Circle, type GeoObject, type ProofModel, type Scene, type Segment, type Shape } from "./model";
+import { callInternals, casesOf, equalityGroups, isFree, liesOn, type Circle, type GeoObject, type ProofModel, type Scene, type Segment, type Shape } from "./model";
 
 export const VIEW = { width: 800, height: 600, margin: 30 };
 
@@ -395,10 +395,13 @@ export function createFigure(
     for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, String(v));
   };
 
+  // What a case supposed builds (I.14's BE) goes when the case ends in absurdity.
+  const cases = casesOf(model);
+  const ended = (at: number, reach: number) => cases.some((c) => at > c.from && at <= c.to && reach > c.to);
   const isVisible = (key: string, part: Parts, view: View) =>
     view.only
       ? view.only.has(part.object) && !key.startsWith("tick:")
-      : part.introducedAt <= view.reach && !part.inside;
+      : part.introducedAt <= view.reach && !part.inside && !ended(part.introducedAt, view.reach);
 
   /** The scene as seen through the camera. */
   const through = (scene: Scene): Scene => {

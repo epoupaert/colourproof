@@ -10,6 +10,7 @@ import I10 from "./I.10";
 import I11 from "./I.11";
 import I12 from "./I.12";
 import I13 from "./I.13";
+import I14 from "./I.14";
 import I15 from "./I.15";
 import I16 from "./I.16";
 import I17 from "./I.17";
@@ -18,4 +19,4 @@ import I19 from "./I.19";
 import I20 from "./I.20";
 
 /** The propositions the app offers, in order. */
-export const PROOFS: ProofModel[] = [I1, I2, I3, I4, I5, I8, I9, I10, I11, I12, I13, I15, I16, I17, I18, I19, I20];
+export const PROOFS: ProofModel[] = [I1, I2, I3, I4, I5, I8, I9, I10, I11, I12, I13, I14, I15, I16, I17, I18, I19, I20];

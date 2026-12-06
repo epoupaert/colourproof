@@ -124,6 +124,8 @@ function write(model: ProofModel, wording: Wording): { steps: ProseStep[]; concl
         return wording.suppose(step, k);
       case "refute":
         return wording.refute(step, k);
+      case "absurd":
+        return wording.absurd(step, k);
       case "apply":
         return wording.reuse(step, k);
       case "superpose":

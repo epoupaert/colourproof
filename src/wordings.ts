@@ -14,6 +14,7 @@ type Right = Extract<Step, { kind: "right" }>;
 type Compare = Extract<Step, { kind: "compare" }>;
 type Suppose = Extract<Step, { kind: "suppose" }>;
 type Refute = Extract<Step, { kind: "refute" }>;
+type Absurd = Extract<Step, { kind: "absurd" }>;
 
 /** An equality or inequality between two magnitudes, as written, in the order said ("AC < AB"). */
 const relation = (c: Equality | Unequal, written: [string, string], k: Kit, words: boolean): Run[] =>
@@ -25,11 +26,35 @@ const relation = (c: Equality | Unequal, written: [string, string], k: Kit, word
 const termsOf = (c: Equality | Unequal): [string, string] =>
   c.kind === "eq" ? [c.left, c.right] : c.said === "less" ? [c.less, c.greater] : [c.greater, c.less];
 
+/** A line by its name, either way round ("BC" for the segment CB). */
+const seg = (k: Kit, name: string) =>
+  k.model.objects.find((o) => o.kind === "segment" && [...o.ends].sort().join("") === [...name].sort().join(""))?.id ?? name;
+
+/**
+ * Two angles given together equal to two right angles (I.14's ABC, ABD), as written: the line they
+ * share (AB), its point (B), and the two lines on either side (BC, BD).
+ */
+const adjacentRights = (k: Kit) => {
+  const g = k.model.steps[0];
+  if (g.kind !== "given" || g.conditions?.length !== 1) return undefined;
+  const [c, w] = [g.conditions[0], g.written?.[0]];
+  const rights = sumOf([RIGHT, RIGHT]);
+  const side = c.right === rights ? 0 : c.left === rights ? 1 : -1;
+  if (side < 0 || !w) return undefined;
+  const parts = w[side as 0 | 1].split(SUM);
+  if (parts.length !== 2 || parts.some((p) => p.length !== 3) || parts[0][1] !== parts[1][1]) return undefined;
+  const v = parts[0][1];
+  const common = [parts[0][0], parts[0][2]].find((x) => parts[1].includes(x));
+  if (!common) return undefined;
+  const outer = parts.map((p) => [p[0], p[2]].find((x) => x !== common)!);
+  return { angles: partsOf(side === 0 ? c.left : c.right), written: parts, line: common + v, at: v, lines: outer.map((o) => v + o) };
+};
+
 /** Which of a proof's refutations this is: 0 for the first. */
 const refutationIndex = (step: Refute, k: Kit) => k.model.steps.filter((s) => s.kind === "refute").indexOf(step);
 
 /** A theorem shows something about what it is given; a problem builds something. */
-export const isTheorem = (model: ProofModel): boolean => ["congruent", "equalAngles", "angleSum", "unequal"].includes(model.conclusion.kind);
+export const isTheorem = (model: ProofModel): boolean => ["congruent", "equalAngles", "angleSum", "unequal", "straight"].includes(model.conclusion.kind);
 
 /**
  * The triangle moved, and the one it is moved onto, by their names (ABC, even when B goes first),
@@ -141,6 +166,8 @@ export interface Wording {
   suppose(step: Suppose, k: Kit): Run[];
   /** A case supposed, ruled out. */
   refute(step: Refute, k: Kit): Run[];
+  /** A case supposed, ended in an absurdity. */
+  absurd(step: Absurd, k: Kit): Run[];
   conclusion(c: Conclusion, k: Kit): Run[];
 }
 
@@ -271,6 +298,9 @@ const HEATH: Record<string, string> = {
   "I.18": "In any triangle the greater side subtends the greater angle.",
   "I.19": "In any triangle the greater angle is subtended by the greater side.",
   "I.20": "In any triangle two sides taken together in any manner are greater than the remaining one.",
+  "I.14":
+    "If with any straight line, and at a point on it, two straight lines not lying on the same side make the " +
+    "adjacent angles equal to two right angles, the two straight lines will be in a straight line with one another.",
   "I.5":
     "In isosceles triangles the angles at the base are equal to one another, and, if the equal straight lines be " +
     "produced further, the angles under the base will be equal to one another.",
@@ -299,6 +329,7 @@ export const euclid: Wording = {
       perpendicular: "To draw a straight line at right angles to a given straight line.",
       angleSum: "If a straight line set up on a straight line make angles, they are equal to two right angles.",
       unequal: "One thing is greater than another.",
+      straight: "Two straight lines are in a straight line with one another.",
     }[model.conclusion.kind],
   close: (model) => (isTheorem(model) ? "Q.E.D." : "Q.E.F."),
   angle: (id, k) => [k.t("the angle "), k.ref(id, nameOf(id, k))],
@@ -353,6 +384,19 @@ export const euclid: Wording = {
       return [k.t("Let "), k.ref(objects[0].id), k.t(" be a triangle having "), ...g, { text: " greater than ", eq: [h.greater, h.less] }, ...l, k.t(".")];
     }
     if (objects.length === 1 && objects[0].kind === "triangle" && !conditions?.length) return [k.t("Let "), k.ref(objects[0].id), k.t(" be a triangle.")];
+    // "With any straight line AB, and at the point B on it, let the two straight lines BC, BD not lying on the
+    // same side make the adjacent angles ABC, ABD equal to two right angles."
+    const rights = adjacentRights(k);
+    if (rights) {
+      const as = new Map(rights.angles.map((a, i) => [a, rights.written[i]]));
+      return [
+        k.t("With any straight line "), k.ref(seg(k, rights.line), rights.line), k.t(", and at the point "), k.ref(rights.at), k.t(" on it, let the two straight lines "),
+        k.ref(seg(k, rights.lines[0]), rights.lines[0]), k.t(", "), k.ref(seg(k, rights.lines[1]), rights.lines[1]),
+        k.t(" not lying on the same side make the adjacent angles "),
+        ...rights.angles.flatMap((a, i) => [...(i ? [k.t(", ")] : []), k.ref(a, as.get(a))]), { text: " equal to ", eq: [sumOf(rights.angles), sumOf([RIGHT, RIGHT])] },
+        k.t("two right angles."),
+      ];
+    }
     // "Let any straight line AB set up on the straight line CD make the angles CBA, ABD."
     const stands = standing(objects);
     if (stands) {
@@ -554,9 +598,15 @@ export const euclid: Wording = {
     }
   },
   suppose(step, k) {
+    // "For, if possible, let BD not be in a straight line with BC."
+    if (step.cases[0].kind === "straight") {
+      const [mine, theirs] = step.written[0];
+      return [k.t("For, if possible, let "), k.ref(seg(k, mine), mine), k.t(" not be in a straight line with "), k.ref(seg(k, theirs), theirs), k.t(".")];
+    }
     // "For, if not, AC is either equal to AB or less."
-    const [subject, first] = [termsOf(step.cases[0])[0], step.written[0]];
-    const ways = step.cases.map((c, i): Run[] => {
+    const cases = step.cases as (Equality | Unequal)[];
+    const [subject, first] = [termsOf(cases[0])[0], step.written[0]];
+    const ways = cases.map((c, i): Run[] => {
       const [x, y] = termsOf(c);
       const other = step.written[i][1];
       if (c.kind === "eq") return [{ text: "equal to ", eq: [x, y] }, ...k.magnitude(y, other)];
@@ -567,6 +617,13 @@ export const euclid: Wording = {
     return [
       k.t("For, if not, "), ...k.magnitude(subject, first[0]), k.t(ways.length > 1 ? " is either " : " is "),
       ...ways.flatMap((w, i) => (i === 0 ? w : [k.t(" or "), ...w])), k.t("."),
+    ];
+  },
+  absurd(step, k) {
+    // "Thus the angle ABE, the less, is equal to the angle ABD, the greater: which is impossible."
+    return [
+      k.t("Thus "), ...euclid.angle(step.part, k), k.t(", the less, "), { text: "is equal to", eq: [step.part, step.whole] }, k.t(" "),
+      ...euclid.angle(step.whole, k), k.t(", the greater: which is impossible."),
     ];
   },
   refute(step, k) {
@@ -589,6 +646,11 @@ export const euclid: Wording = {
     switch (c.kind) {
       case "unequal":
         return [k.t("Therefore "), ...unequal(c.claim, k, true, c.written), k.t(".")];
+      // "Therefore CB is in a straight line with BD."
+      case "straight": {
+        const [a, b, d] = c.points;
+        return [k.t("Therefore "), k.ref(seg(k, a + b), a + b), k.t(" is in a straight line with "), k.ref(seg(k, b + d), b + d), k.t(".")];
+      }
       case "equilateral":
         return [k.t("Therefore the triangle "), k.ref(c.vertices.join("")), k.t(" is equilateral.")];
       case "placedEqual":
@@ -669,6 +731,7 @@ const MODERN: Record<string, string> = {
   "I.18": "In a triangle, the longer side faces the wider angle.",
   "I.19": "In a triangle, the wider angle faces the longer side.",
   "I.20": "Any two sides of a triangle add up to more than the third.",
+  "I.14": "Two lines from a point, on either side of a third, making 180° with it, form one straight line.",
 };
 
 export const modern: Wording = {
@@ -687,6 +750,7 @@ export const modern: Wording = {
       perpendicular: "Draw a line perpendicular to a given line.",
       angleSum: "A line standing on a straight line makes two angles that add up to 180°.",
       unequal: "One thing is greater than another.",
+      straight: "Two lines continue one another in a straight line.",
     }[model.conclusion.kind],
   close: () => "∎",
   angle: (id, k) => [k.ref(id, ANGLE + nameOf(id, k))],
@@ -721,6 +785,16 @@ export const modern: Wording = {
     if (objects.length === 1 && objects[0].kind === "triangle" && !conditions?.length) return [k.t("Let "), k.ref(objects[0].id), k.t(" be a triangle.")];
     // "Let ∠BAC be an angle."
     if (objects.length === 1 && objects[0].kind === "angle") return [k.t("Let "), ...modern.angle(objects[0].id, k), k.t(" be an angle.")];
+    // "Let BC and BD, on either side of AB, make ∠ABC + ∠ABD = 180°."
+    const rights = adjacentRights(k);
+    if (rights) {
+      const as = new Map(rights.angles.map((a, i) => [a, rights.written[i]]));
+      return [
+        k.t("Let "), k.ref(seg(k, rights.lines[0]), rights.lines[0]), k.t(" and "), k.ref(seg(k, rights.lines[1]), rights.lines[1]), k.t(", on either side of "),
+        k.ref(seg(k, rights.line), rights.line), k.t(", make "), ...modern.sum(rights.angles, { ...k, as }),
+        { text: "\u00a0=\u00a0", eq: [sumOf(rights.angles), sumOf([RIGHT, RIGHT])] }, k.t("180°."),
+      ];
+    }
     // "Let AB stand on the line CD at B, making ∠CBA and ∠ABD."
     const stands = standing(objects);
     if (stands) {
@@ -915,8 +989,20 @@ export const modern: Wording = {
     }
   },
   suppose(step, k) {
-    // "Suppose not: then AC = AB or AC < AB."
-    return [k.t("Suppose not: then "), ...step.cases.flatMap((c, i) => [...(i ? [k.t(" or ")] : []), ...relation(c, step.written[i], k, false)]), k.t(".")];
+    // "Suppose BD does not continue CB in a straight line."
+    if (step.cases[0].kind === "straight") {
+      const [mine, theirs] = step.written[0];
+      const back = [...theirs].reverse().join("");
+      return [k.t("Suppose "), k.ref(seg(k, mine), mine), k.t(" does not continue "), k.ref(seg(k, theirs), back), k.t(" in a straight line.")];
+    }
+    return [k.t("Suppose not: then "), ...(step.cases as (Equality | Unequal)[]).flatMap((c, i) => [...(i ? [k.t(" or ")] : []), ...relation(c, step.written[i], k, false)]), k.t(".")];
+  },
+  absurd(step, k) {
+    // "But ∠ABE is only part of ∠ABD, so they cannot be equal: impossible."
+    return [
+      k.t("But "), ...modern.angle(step.part, k), k.t(" is only part of "), ...modern.angle(step.whole, k),
+      { text: ", so they cannot be equal", eq: [step.part, step.whole] }, k.t(": the supposition is impossible."),
+    ];
   },
   refute(step, k) {
     // "If AC = AB, then ∠ABC = ∠ACB, but ∠ABC > ∠BCA: so AC ≠ AB."
@@ -934,6 +1020,11 @@ export const modern: Wording = {
     switch (c.kind) {
       case "unequal":
         return [k.t("Hence "), ...unequal(c.claim, k, false, c.written), k.t(".")];
+      // "Hence CB and BD make one straight line."
+      case "straight": {
+        const [a, b, d] = c.points;
+        return [k.t("Hence "), k.ref(seg(k, a + b), a + b), k.t(" and "), k.ref(seg(k, b + d), b + d), k.t(" make one straight line.")];
+      }
       case "equilateral":
         return [k.t("Hence the triangle "), k.ref(c.vertices.join("")), k.t(" is equilateral.")];
       case "placedEqual":

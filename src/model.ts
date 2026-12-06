@@ -59,9 +59,16 @@ export interface AcrossPoint extends Base {
 export interface PolarPoint extends Base {
   kind: "polar";
   center: string;
-  /** Its distance from the centre is the length of this line. */
-  length: [string, string];
-  direction: { kind: "free"; t: number } | { kind: "turned"; from: string; angle: [string, string, string] };
+  /** Its distance from the centre: the length of this line, or a set distance (I.14's D). */
+  length: [string, string] | number;
+  direction:
+    | { kind: "free"; t: number }
+    | { kind: "turned"; from: string; angle: [string, string, string] }
+    /**
+     * Straight on from `of` through the centre (I.14's D, in a straight line with CB), or turned
+     * from there by `turn`, in radians (D off that line, while it is supposed not on it).
+     */
+    | { kind: "opposite"; of: string; turn: number };
 }
 /**
  * A given point held by two lengths from the ends of a known line (I.8's F: DF = AC, EF = BC): the
@@ -535,6 +542,13 @@ export interface AngleSum {
   on: string;
 }
 
+/** Three points in a straight line (I.14: CB in a straight line with BD), or, `not`, not. */
+export interface Straight {
+  kind: "straight";
+  points: [string, string, string];
+  not?: boolean;
+}
+
 /** "The angle ACD is greater than the angle BAC" (I.16); "the angles ABC, BCA are less than two right angles" (I.17). */
 export interface Unequality {
   kind: "unequal";
@@ -543,7 +557,7 @@ export interface Unequality {
   written?: [string, string];
 }
 
-export type Conclusion = Equilateral | PlacedEqual | CutOff | BisectedAngle | BisectedLine | Congruent | EqualAngles | Perpendicular | AngleSum | Unequality;
+export type Conclusion = Equilateral | PlacedEqual | CutOff | BisectedAngle | BisectedLine | Congruent | EqualAngles | Perpendicular | AngleSum | Unequality | Straight;
 
 /**
  * A hypothesis on the givens: one line greater than another (I.3: AB the greater, CF the less), or
@@ -610,15 +624,25 @@ export type Step =
       objects: string[];
       justification: Justification;
     }
-  /** "For, if not, AC is either equal to AB or less": the other cases, to be ruled out one by one (I.19). */
+  /**
+   * "For, if not, AC is either equal to AB or less": the other cases, to be ruled out one by one
+   * (I.19). Or a case the figure cannot have (I.14: BD not in a straight line with CB): the points
+   * the givens held placed otherwise (`relaxes`), until the case ends in an absurdity.
+   */
   | {
       kind: "suppose";
-      cases: (Equality | Unequal)[];
+      cases: (Equality | Unequal | Straight)[];
       /** How the author wrote each case's two sides. */
       written: [string, string][];
+      relaxes?: GeoObject[];
       objects: string[];
       justification: Justification;
     }
+  /**
+   * "The less to the greater: which is impossible" (C.N. 5): an equality shown inside the case,
+   * between a whole and its part. The case ends here.
+   */
+  | { kind: "absurd"; equal: Equality; whole: string; part: string; objects: string[]; justification: Justification }
   /**
    * "Now AC is not equal to AB; for then the angle ABC would also have been equal to the angle
    * ACB; but it is not": a case ruled out, what the reason would then give (`would`, its angles
@@ -710,7 +734,7 @@ export function conclusionSegments(model: ProofModel): string[] {
   if (c.kind === "bisectedAngle") return [c.by];
   if (c.kind === "bisectedLine") return [c.segment, ...c.halves];
   if (c.kind === "congruent") return c.base;
-  if (c.kind === "equalAngles" || c.kind === "angleSum" || c.kind === "unequal") return [];
+  if (c.kind === "equalAngles" || c.kind === "angleSum" || c.kind === "unequal" || c.kind === "straight") return [];
   if (c.kind === "perpendicular") return [c.line];
   const [a, b, v] = c.vertices;
   return [segmentBetween(a, b), segmentBetween(b, v), segmentBetween(v, a)].filter((x): x is string => !!x);
@@ -749,6 +773,8 @@ export function evaluate(
    * points, and the caller's points they name. A choice keyed "I.1/C" is for a call of its own.
    */
   call?: { at?: Record<string, Vec>; choose?: Record<string, Choice[]>; outside: Outside },
+  /** A case supposed (I.14: BD not in a straight line with CB): points placed otherwise while it lasts. */
+  supposing?: GeoObject[],
 ): Scene {
   const scene: Scene = new Map();
   const pt = (id: string): Vec | null => {
@@ -756,7 +782,8 @@ export function evaluate(
     return s?.kind === "point" ? s.p : null;
   };
 
-  for (const o of model.objects) {
+  for (const given of model.objects) {
+    const o = supposing?.find((x) => x.id === given.id) ?? given;
     // A given point the caller places (I.11's C, on its line here wherever the caller has it).
     const placed = call?.at?.[o.id];
     if (placed) {
@@ -793,10 +820,14 @@ export function evaluate(
       }
       case "polar": {
         const c = pt(o.center);
-        const [l0, l1] = o.length.map(pt);
+        const [l0, l1] = typeof o.length === "number" ? [null, null] : o.length.map(pt);
+        const r = typeof o.length === "number" ? o.length : l0 && l1 ? dist(l0, l1) : null;
         let dir: number | null = null;
         if (o.direction.kind === "free") dir = free[o.id]?.x ?? o.direction.t;
-        else {
+        else if (o.direction.kind === "opposite") {
+          const of = pt(o.direction.of);
+          if (c && of) dir = Math.atan2(c.y - of.y, c.x - of.x) + o.direction.turn;
+        } else {
           const from = pt(o.direction.from);
           const [a, v, b] = o.direction.angle.map(pt);
           if (c && from && a && v && b) {
@@ -805,7 +836,7 @@ export function evaluate(
             dir = Math.atan2(from.y - c.y, from.x - c.x) + turn;
           }
         }
-        scene.set(o.id, c && l0 && l1 && dir !== null ? { kind: "point", p: add(c, scale({ x: Math.cos(dir), y: Math.sin(dir) }, dist(l0, l1))) } : null);
+        scene.set(o.id, c && r !== null && dir !== null ? { kind: "point", p: add(c, scale({ x: Math.cos(dir), y: Math.sin(dir) }, r)) } : null);
         break;
       }
       case "across": {
@@ -955,3 +986,19 @@ export function placePolar(o: PolarPoint, scene: Scene, p: Vec): Vec {
   if (c?.kind !== "point") return { x: o.direction.kind === "free" ? o.direction.t : 0, y: 0 };
   return { x: Math.atan2(p.y - c.p.y, p.x - c.p.x), y: 0 };
 }
+
+/**
+ * The cases a proof supposes that its figure cannot have (I.14), each from its supposition to the
+ * absurdity that ends it, with the points placed otherwise meanwhile.
+ */
+export function casesOf(model: Pick<ProofModel, "steps">): { from: number; to: number; relaxes: GeoObject[] }[] {
+  return model.steps.flatMap((s, from) => {
+    if (s.kind !== "suppose" || !s.relaxes) return [];
+    const end = model.steps.findIndex((t, i) => i > from && t.kind === "absurd");
+    return [{ from, to: end < 0 ? model.steps.length - 1 : end, relaxes: s.relaxes }];
+  });
+}
+
+/** The points placed otherwise at a step, inside a case supposed (see `casesOf`). */
+export const supposedAt = (model: Pick<ProofModel, "steps">, step: number): GeoObject[] | undefined =>
+  casesOf(model).find((c) => step >= c.from && step <= c.to)?.relaxes;

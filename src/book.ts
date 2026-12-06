@@ -22,7 +22,6 @@ export const BOOK_I = {
   toCome: {
     6: "Equal angles, equal sides",
     7: "Only one triangle on a base",
-    14: "Two angles that make a straight line",
     21: "A triangle inside a triangle",
     22: "A triangle from three lines",
     23: "Copy an angle",
