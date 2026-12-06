@@ -59,7 +59,8 @@ function write(model: ProofModel, wording: Wording): { steps: ProseStep[]; concl
   const side = (kit: Kit, id: string, label?: string): Run[] => {
     const names = label?.split(SUM) ?? [];
     const as = new Map(kit.as);
-    partsOf(id).forEach((p, j) => names[j]?.length === 3 && byId.get(p)?.kind === "angle" && as.set(p, names[j]));
+    // Angles, and lines taken together (BA for the side AB), named as written.
+    partsOf(id).forEach((p, j) => names[j] && (names[j].length === 3 ? byId.get(p)?.kind === "angle" : id.includes(SUM)) && as.set(p, names[j]));
     const here: Kit = { ...kit, as };
     return id.includes(SUM) || id === RIGHT ? wording.sum(partsOf(id), here) : byId.get(id)?.kind === "angle" ? wording.angle(id, here) : [ref(id, label)];
   };

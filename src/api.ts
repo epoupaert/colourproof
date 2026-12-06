@@ -242,7 +242,7 @@ export const Def = { 10: "Def. 10", 15: "Def. 15" } as const satisfies Record<nu
 /** Euclid's common notions. */
 export const CN = { 1: "C.N. 1", 2: "C.N. 2", 3: "C.N. 3", 4: "C.N. 4", 5: "C.N. 5" } as const satisfies Record<number, RefName>;
 /** Propositions cited for what they state (a theorem used in a claim, like I.4 in I.10). */
-export const Prop = { 4: "I.4", 5: "I.5", 7: "I.7", 8: "I.8", 13: "I.13", 15: "I.15", 16: "I.16", 18: "I.18" } as const satisfies Record<number, RefName>;
+export const Prop = { 4: "I.4", 5: "I.5", 7: "I.7", 8: "I.8", 13: "I.13", 15: "I.15", 16: "I.16", 18: "I.18", 19: "I.19" } as const satisfies Record<number, RefName>;
 
 /** A reference given as a proposition (`by(I1)`): what it constructs is brought in as one step. */
 export type ByProposition = Justification & { proof: ProofModel };
@@ -953,12 +953,11 @@ class ProofBuilder {
     // Three letters name an angle (DAF); two, a line; angles taken together, a sum (CBA+ABE).
     const one = (x: string) => (x.length === 3 ? (this.findAngle(x) ?? this.addAngle(x, at)) : (this.findSegment(x)?.id ?? this.addOverlay(x, at)));
     if (!n.includes(SUM)) return n === RIGHT ? n : one(n);
-    return sumOf(
-      partsOf(n).map((p) => {
-        if (p !== RIGHT && p.length !== 3) throw new Error(`${said}: only angles are taken together, not ${p}`);
-        return p === RIGHT ? p : one(p);
-      }),
-    );
+    // Angles taken together, or lines (I.20's BA, AC): not the one with the other.
+    const parts = partsOf(n);
+    const lines = parts.every((p) => p.length === 2);
+    if (!lines && parts.some((p) => p !== RIGHT && p.length !== 3)) throw new Error(`${said}: lines are taken together with lines, angles with angles`);
+    return sumOf(parts.map((p) => (p === RIGHT ? p : one(p))));
   }
 
   /**
@@ -1022,6 +1021,20 @@ class ProofBuilder {
       if (!z) throw new Error(`${said}: ${claim.greater} is not an exterior angle of a triangle drawn with ${claim.less} inside, opposite`);
       const declared = this.objects.find((t) => t.kind === "triangle" && [x.vertex, y.vertex, z].every((v) => t.vertices.includes(v)));
       grounds = { kind: "exterior", triangle: declared?.id ?? [x.vertex, y.vertex, z].sort().join("") };
+    } else if (j.kind === "by" && j.ref === "I.19") {
+      // Two sides from one point (DB, BC from B): the angles opposite them, at C and at D, shown unequal.
+      const [sg, sl] = [this.find(g), this.find(l)];
+      if (sg?.kind !== "segment" || sl?.kind !== "segment") throw new Error(`${said}: I.19 compares two sides of a triangle`);
+      const shared = sg.ends.find((e) => sl.ends.includes(e));
+      if (!shared || sg.ends.every((e) => sl.ends.includes(e))) throw new Error(`${said}: ${claim.greater} and ${claim.less} do not meet at a point`);
+      const far = sg.ends.find((e) => e !== shared)!;
+      const opp = sl.ends.find((e) => e !== shared)!;
+      // Opposite the greater, at the far end of the less ("BCD"); opposite the less, at the far end of the greater ("BDC").
+      const [ng, nl] = [shared + opp + far, shared + far + opp];
+      const [sh, sk] = [this.angleShape(ng, scene), this.angleShape(nl, scene)];
+      const angles = [...this.hypotheses(), ...unequals].find((u) => sameAngle(scene.get(u.greater), sh) && sameAngle(scene.get(u.less), sk));
+      if (!angles) throw new Error(`${said}: the angle ${ng} is not shown greater than the angle ${nl}`);
+      grounds = { kind: "opposite", triangle: far + opp + shared, angles, written: [ng, nl] };
     } else if (j.kind === "unstated" && j.reason === "unequalsAdded") {
       const [pg, pl] = [partsOf(g), partsOf(l)];
       const added = sums.common(pg, pl);
@@ -1043,12 +1056,18 @@ class ProofBuilder {
         if (grounds) break;
         if ((sums.equal(u.less, l) && linked(e, u.greater, g)) || (sums.equal(u.greater, g) && linked(e, u.less, l))) grounds = { kind: "substituted", from: u, equal: e };
       }
+      // A part of the greater replaced by what it equals (I.20: DB is BA and AD, and AD = AC, so BA, AC > BC).
+      const pg = partsOf(g);
+      for (const u of unequals) for (const e of facts) for (const [p, q] of [[e.left, e.right], [e.right, e.left]]) {
+        if (grounds || !sums.equal(u.less, l) || !pg.includes(q)) continue;
+        if (sums.composes(u.greater, pg.map((x) => (x === q ? p : x)))) grounds = { kind: "substituted", from: u, equal: { kind: "eq", left: p, right: q }, whole: true };
+      }
       if (!grounds) throw new Error(`${said}: no inequality shown has one side equal to this`);
     } else {
       throw new Error(`${said}: by(CN[5]), by(Prop[16]), assumed("unequalsAdded"), assumed("equalsReplaced") or assumed("trichotomy")`);
     }
     // The part a whole is compared through is shown too (I.18's ABD, inside ABC).
-    const through = grounds.kind === "part" ? [grounds.part] : [];
+    const through = grounds.kind === "part" ? [grounds.part] : grounds.kind === "opposite" ? [grounds.angles.greater, grounds.angles.less] : [];
     const objects = [...new Set([g, l, ...through].flatMap(partsOf).filter((p) => p !== RIGHT))];
     const c: Unequal = { kind: "greater", greater: g, less: l, ...(claim.said ? { said: claim.said } : {}) };
     this.steps.push({ kind: "compare", claim: c, written: [claim.greater, claim.less], grounds, objects, justification: j });
@@ -1501,6 +1520,17 @@ class ProofBuilder {
     /** Whether a whole angle is made of the parts, side by side, filling it (CBE of CBA and ABE). */
     const composes = (whole: string, parts: string[]): boolean => {
       const w = scene.get(whole);
+      // A line made of lines along it, end to end (DB of BA and AD).
+      if (w?.kind === "segment") {
+        const len = dist(w.a, w.b);
+        const at = (p: Vec) => ((p.x - w.a.x) * (w.b.x - w.a.x) + (p.y - w.a.y) * (w.b.y - w.a.y)) / len;
+        const on = (p: Vec) => Math.abs(dist(w.a, p) + dist(p, w.b) - len) < 1e-6 * len;
+        const ps = parts.map((p) => scene.get(p));
+        if (ps.some((p) => p?.kind !== "segment" || !on(p.a) || !on(p.b))) return false;
+        const spans = (ps as Extract<Shape, { kind: "segment" }>[]).map((p) => [Math.min(at(p.a), at(p.b)), Math.max(at(p.a), at(p.b))]).sort((m, n) => m[0] - n[0]);
+        const eps = 1e-6 * len;
+        return spans.every(([lo], i) => Math.abs(lo - (i ? spans[i - 1][1] : 0)) < eps) && Math.abs(spans.at(-1)![1] - len) < eps;
+      }
       const ps = parts.map((p) => scene.get(p));
       if (w?.kind !== "angle" || ps.some((p) => p?.kind !== "angle" || dist(p.v, w.v) > 1e-6)) return false;
       const dir = (p: Vec) => Math.atan2(p.y - w.v.y, p.x - w.v.x);
@@ -1601,7 +1631,7 @@ class ProofBuilder {
         return this.findAngle(p) ?? drawn?.id ?? this.addAngle(p, this.steps.length - 1);
       };
       const one = (p: string) => (p.length === 2 ? this.magnitude(p, this.steps.length - 1, said) : angle(p));
-      const [g, l] = [what.greater, what.less].map((n) => (n.includes(SUM) ? sumOf(partsOf(n).map((p) => (p === RIGHT ? p : angle(p)))) : one(n)));
+      const [g, l] = [what.greater, what.less].map((n) => (n.includes(SUM) ? sumOf(partsOf(n).map((p) => (p === RIGHT ? p : one(p)))) : one(n)));
       const sums = this.sums();
       if (!this.unequals().some((u) => sums.equal(u.greater, g) && sums.equal(u.less, l))) throw new Error(`${said}: it is not shown`);
       conclusion = { kind: "unequal", claim: { kind: "greater", greater: g, less: l, ...(what.said ? { said: what.said } : {}) }, written: [what.greater, what.less] };

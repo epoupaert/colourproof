@@ -117,6 +117,11 @@ const references = {
     text: "In any triangle the greater side subtends the greater angle.",
     gloss: "In a triangle, the longer side faces the wider angle.",
   },
+  "I.19": {
+    name: "Proposition 19",
+    text: "In any triangle the greater angle is subtended by the greater side.",
+    gloss: "In a triangle, the wider angle faces the longer side.",
+  },
   "I.13": {
     name: "Proposition 13",
     text:

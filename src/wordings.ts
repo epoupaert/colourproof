@@ -2,7 +2,7 @@
 // step into a sentence. Euclid's is T. L. Heath's English (1908); the modern one says the same in
 // today's terms. Others (Byrne's, with signs for letters) can be added as another entry.
 
-import { ANGLE, angleName, OUTSIDE, partsOf, RIGHT } from "./model";
+import { ANGLE, angleName, OUTSIDE, partsOf, RIGHT, SUM, sumOf } from "./model";
 import type { AcrossPoint, AlongPoint, Circle, Conclusion, Equality, Unequal, Extension, GeoObject, MeetPoint, Perpendicular, ProofModel, Step } from "./model";
 import type { Run } from "./prose";
 
@@ -99,6 +99,12 @@ const unequal = (c: Unequal, k: Kit, words: boolean, written?: [string, string])
 
 /** An angle's name as the step writes it: "DBA". */
 const nameOf = (id: string, k: Kit) => k.as?.get(id) ?? angleName(id);
+
+/** Whether a magnitude is a line (a segment, or a line produced), not an angle. */
+const isLine = (id: string, k: Kit) => {
+  const o = k.model.objects.find((x) => x.id === id);
+  return o?.kind === "segment" || o?.kind === "extension";
+};
 
 type Triangles = Extract<NonNullable<Claim["grounds"]>, { kind: "triangles" }>;
 
@@ -264,6 +270,7 @@ const HEATH: Record<string, string> = {
   "I.17": "In any triangle two angles taken together in any manner are less than two right angles.",
   "I.18": "In any triangle the greater side subtends the greater angle.",
   "I.19": "In any triangle the greater angle is subtended by the greater side.",
+  "I.20": "In any triangle two sides taken together in any manner are greater than the remaining one.",
   "I.5":
     "In isosceles triangles the angles at the base are equal to one another, and, if the equal straight lines be " +
     "produced further, the angles under the base will be equal to one another.",
@@ -298,6 +305,8 @@ export const euclid: Wording = {
   sum(parts, k) {
     if (parts.length === 1) return parts[0] === RIGHT ? [k.t("a right angle")] : euclid.angle(parts[0], k);
     if (parts.every((p) => p === RIGHT)) return [k.t(`${["two", "three", "four"][parts.length - 2] ?? parts.length} right angles`)];
+    // Lines taken together: "BA, AC".
+    if (parts.every((p) => isLine(p, k))) return parts.flatMap((p, i) => [...(i ? [k.t(", ")] : []), k.ref(p, k.as?.get(p))]);
     return [k.t("the angles "), ...parts.flatMap((p, i) => [...(i ? [k.t(", ")] : []), k.ref(p, nameOf(p, k))])];
   },
 
@@ -529,12 +538,19 @@ export const euclid: Wording = {
       // "Let the angle ACB be added to each; therefore the angles ACD, ACB are greater than the angles ABC, BCA."
       case "added":
         return [k.t("Let "), ...euclid.sum(g.added, k), k.t(" be added to each; therefore "), ...said, k.t(".")];
-      // "Therefore the angles ABC, BCA are less than two right angles."
+      // "Therefore the angles ABC, BCA are less than two right angles."; "But DA = AC; therefore BA, AC are greater than BC."
       case "substituted":
-        return [k.t("Therefore "), ...said, k.t(".")];
+        return g.whole ? [k.t("But "), ...k.eq(g.equal), k.t("; therefore "), ...said, k.t(".")] : [k.t("Therefore "), ...said, k.t(".")];
       // "Therefore AC is greater than AB."
       case "remaining":
         return [k.t("Therefore "), ...said, k.t(".")];
+      // "Since DCB is a triangle having the angle BCD greater than the angle BDC, DB is greater than BC."
+      case "opposite":
+        return [
+          k.t("Since "), k.t(g.triangle), k.t(" is a triangle having "),
+          ...unequal(g.angles, k, true, g.written).map((r) => ("eq" in r ? { ...r, text: " greater than " } : r)),
+          k.t(", "), ...said, k.t("."),
+        ];
     }
   },
   suppose(step, k) {
@@ -652,6 +668,7 @@ const MODERN: Record<string, string> = {
   "I.17": "Any two angles of a triangle add up to less than 180°.",
   "I.18": "In a triangle, the longer side faces the wider angle.",
   "I.19": "In a triangle, the wider angle faces the longer side.",
+  "I.20": "Any two sides of a triangle add up to more than the third.",
 };
 
 export const modern: Wording = {
@@ -676,6 +693,7 @@ export const modern: Wording = {
   sum(parts, k) {
     const rights = parts.filter((p) => p === RIGHT).length;
     if (rights === parts.length) return [k.t(`${90 * rights}°`)];
+    if (parts.every((p) => isLine(p, k))) return parts.flatMap((p, i) => [...(i ? [k.t(" + ")] : []), k.ref(p, k.as?.get(p))]);
     return parts.flatMap((p, i) => [...(i ? [k.t(" + ")] : []), ...modern.angle(p, k)]);
   },
 
@@ -879,12 +897,21 @@ export const modern: Wording = {
       // "Adding ∠ACB to both, ∠ACD + ∠ACB > ∠ABC + ∠BCA."
       case "added":
         return [k.t("Adding "), ...k.list(g.added.map((a) => modern.angle(a, k))), k.t(" to both, "), ...said, k.t(".")];
-      // "Since ∠ACD + ∠ACB = 180°, ∠ABC + ∠BCA < 180°."
+      // "Since ∠ACD + ∠ACB = 180°, ∠ABC + ∠BCA < 180°."; "DB = BA + AD and AD = AC, so BA + AC > BC."
       case "substituted":
-        return [k.t("Since "), ...k.eq(g.equal), k.t(", "), ...said, k.t(".")];
+        return g.whole
+          ? [
+              ...k.magnitude(g.from.greater), k.t("\u00a0=\u00a0"),
+              ...k.magnitude(sumOf(partsOf(step.claim.greater).map((x) => (x === g.equal.right ? g.equal.left : x))), step.written[0].split(SUM).map((x, i) => (partsOf(step.claim.greater)[i] === g.equal.right ? g.equal.left : x)).join(SUM)),
+              k.t(" and "), ...k.eq(g.equal), k.t(", so "), ...said, k.t("."),
+            ]
+          : [k.t("Since "), ...k.eq(g.equal), k.t(", "), ...said, k.t(".")];
       // "So AC > AB, the only case left."
       case "remaining":
         return [k.t("So "), ...said, k.t(", the only case left.")];
+      // "In DCB, ∠BCD > ∠BDC, so DB > BC: the wider angle faces the longer side."
+      case "opposite":
+        return [k.t("In "), k.t(g.triangle), k.t(", "), ...unequal(g.angles, k, false, g.written), k.t(", so "), ...said, k.t(": the wider angle faces the longer side.")];
     }
   },
   suppose(step, k) {

@@ -440,8 +440,16 @@ export type CompareGrounds =
   | { kind: "exterior"; triangle: string }
   /** The same angles added to each side of an inequality: `from`, and what is added. */
   | { kind: "added"; from: Unequal; added: string[] }
-  /** One side of an inequality replaced by what it equals: `from`, and that equality. */
-  | { kind: "substituted"; from: Unequal; equal: Equality }
+  /**
+   * One side of an inequality replaced by what it equals: `from`, and that equality; `whole`, when
+   * what is replaced is a part of that side (I.20: DB, made of BA and AD, with AD = AC).
+   */
+  | { kind: "substituted"; from: Unequal; equal: Equality; whole?: boolean }
+  /**
+   * The greater angle of a triangle is subtended by the greater side (I.19): the triangle, as
+   * named, and the angles shown unequal, named as written.
+   */
+  | { kind: "opposite"; triangle: string; angles: Unequal; written: [string, string] }
   /** The one case left when the others are ruled out (I.19: neither equal nor less, so greater). */
   | { kind: "remaining"; refuted: (Equality | Unequal)[] };
 
