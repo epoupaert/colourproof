@@ -150,6 +150,11 @@ function claimedBy(model: ProofModel): Set<string> {
   else if (c.kind === "perpendicular") [c.foot, ...c.angles].forEach((id) => ids.add(id));
   else if (c.kind === "angleSum") [c.standing, ...c.angles].forEach((id) => ids.add(id));
   else if (c.kind === "unequal") [c.claim.greater, c.claim.less].flatMap(partsOf).forEach((id) => id !== RIGHT && ids.add(id));
+  else if (c.kind === "onlyOne") {
+    // The point, and its lines to the ends of the base.
+    ids.add(c.point);
+    for (const o of model.objects) if (o.kind === "segment" && o.ends.includes(c.point) && c.base.some((b) => o.ends.includes(b))) ids.add(o.id);
+  } else if (c.kind === "equalSides") c.sides.forEach((id) => ids.add(id));
   else if (c.kind === "straight") {
     // The two lines, and the point they meet at.
     const [a, b, d] = c.points;

@@ -397,7 +397,7 @@ export function createFigure(
 
   // What a case supposed builds (I.14's BE) goes when the case ends in absurdity.
   const cases = casesOf(model);
-  const ended = (at: number, reach: number) => cases.some((c) => at > c.from && at <= c.to && reach > c.to);
+  const ended = (at: number, reach: number) => cases.some((c) => at >= c.from && at <= c.to && reach > c.to);
   const isVisible = (key: string, part: Parts, view: View) =>
     view.only
       ? view.only.has(part.object) && !key.startsWith("tick:")

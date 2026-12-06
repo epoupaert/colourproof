@@ -20,7 +20,6 @@ export const BOOK_I = {
   ] satisfies Section[],
   /** Titles of the propositions not built yet. */
   toCome: {
-    7: "Only one triangle on a base",
     21: "A triangle inside a triangle",
     22: "A triangle from three lines",
     23: "Copy an angle",

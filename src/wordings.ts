@@ -54,7 +54,7 @@ const adjacentRights = (k: Kit) => {
 const refutationIndex = (step: Refute, k: Kit) => k.model.steps.filter((s) => s.kind === "refute").indexOf(step);
 
 /** A theorem shows something about what it is given; a problem builds something. */
-export const isTheorem = (model: ProofModel): boolean => ["congruent", "equalAngles", "angleSum", "unequal", "straight", "equalSides"].includes(model.conclusion.kind);
+export const isTheorem = (model: ProofModel): boolean => ["congruent", "equalAngles", "angleSum", "unequal", "straight", "equalSides", "onlyOne"].includes(model.conclusion.kind);
 
 /**
  * The triangle moved, and the one it is moved onto, by their names (ABC, even when B goes first),
@@ -298,6 +298,11 @@ const HEATH: Record<string, string> = {
   "I.18": "In any triangle the greater side subtends the greater angle.",
   "I.19": "In any triangle the greater angle is subtended by the greater side.",
   "I.20": "In any triangle two sides taken together in any manner are greater than the remaining one.",
+  "I.7":
+    "Given two straight lines constructed on a straight line (from its extremities) and meeting in a point, there cannot " +
+    "be constructed on the same straight line (from its extremities), and on the same side of it, two other straight " +
+    "lines meeting in another point and equal to the former two respectively, namely each to that which has the same " +
+    "extremity with it.",
   "I.6": "If in a triangle two angles be equal to one another, the sides which subtend the equal angles will also be equal to one another.",
   "I.14":
     "If with any straight line, and at a point on it, two straight lines not lying on the same side make the " +
@@ -332,6 +337,7 @@ export const euclid: Wording = {
       unequal: "One thing is greater than another.",
       straight: "Two straight lines are in a straight line with one another.",
       equalSides: "Two sides are equal.",
+      onlyOne: "There is no other such point.",
     }[model.conclusion.kind],
   close: (model) => (isTheorem(model) ? "Q.E.D." : "Q.E.F."),
   angle: (id, k) => [k.t("the angle "), k.ref(id, nameOf(id, k))],
@@ -376,6 +382,16 @@ export const euclid: Wording = {
         k.t("Let "), ...k.list(objects.map((o) => [k.ref(o.id)])).map((r) => ("text" in r && r.text === " and " ? k.t(", ") : r)),
         k.t(` be ${objects.length === 2 ? "two" : objects.length} triangles having `),
         ...k.list(conditions.map((c, i) => k.eq(c, writtenOf(k, i)))).map((r) => ("text" in r && r.text === " and " ? k.t(", and ") : r)), k.t("."),
+      ];
+    }
+    // "Let AC, CB be two straight lines constructed on the straight line AB and meeting at the point C."
+    const c7 = k.model.conclusion;
+    if (c7.kind === "onlyOne") {
+      const [a, b] = c7.base;
+      const p = c7.point;
+      return [
+        k.t("Let "), k.ref(seg(k, a + p), a + p), k.t(", "), k.ref(seg(k, p + b), p + b), k.t(" be two straight lines constructed on the straight line "),
+        k.ref(seg(k, a + b), a + b), k.t(" and meeting at the point "), k.ref(p), k.t("."),
       ];
     }
     // "Let the angle BAC be the given rectilineal angle."
@@ -613,6 +629,19 @@ export const euclid: Wording = {
       const [mine, theirs] = step.written[0];
       return [k.t("For, if possible, let "), k.ref(seg(k, mine), mine), k.t(" not be in a straight line with "), k.ref(seg(k, theirs), theirs), k.t(".")];
     }
+    // "For, if possible, let two other straight lines AD, DB be constructed on AB, on the same side of it, meeting in
+    // another point D, so that AD is equal to AC, and DB to CB."
+    if (step.assumes) {
+      const [[m0, t0], [m1, t1]] = step.written;
+      const [a0, a1] = step.assumes;
+      const p = step.objects[0];
+      const base = m0.replace(p, "") + m1.replace(p, "");
+      return [
+        k.t("For, if possible, let two other straight lines "), k.ref(a0.left, m0), k.t(", "), k.ref(a1.left, m1), k.t(" be constructed on "), k.ref(seg(k, base), base),
+        k.t(", on the same side of it, meeting in another point "), k.ref(p), k.t(", so that "), k.ref(a0.left, m0), { text: " is equal to ", eq: [a0.left, a0.right] },
+        k.ref(a0.right, t0), k.t(", and "), k.ref(a1.left, m1), { text: " to ", eq: [a1.left, a1.right] }, k.ref(a1.right, t1), k.t("."),
+      ];
+    }
     const cases = step.cases as (Equality | Unequal)[];
     // "For, if AB is unequal to AC, one of them is greater. Let AB be greater."
     if (step.relaxes && cases.length === 1 && cases[0].kind === "greater") {
@@ -639,6 +668,13 @@ export const euclid: Wording = {
     ];
   },
   absurd(step, k) {
+    // "But it was also proved much greater than it: which is impossible."
+    if (step.both) {
+      return [
+        k.t("But "), ...k.magnitude(step.whole, step.written[0]), { text: " was also shown greater than ", eq: [step.whole, step.part] },
+        ...k.magnitude(step.part, step.written[1]), k.t(": which is impossible."),
+      ];
+    }
     // "Thus the angle ABE, the less, is equal to the angle ABD, the greater: which is impossible."
     return [
       k.t("Thus "), ...k.magnitude(step.part, step.written[1]), k.t(", the less, "), { text: "is equal to", eq: [step.part, step.whole] }, k.t(" "),
@@ -665,6 +701,14 @@ export const euclid: Wording = {
     switch (c.kind) {
       case "unequal":
         return [k.t("Therefore "), ...unequal(c.claim, k, true, c.written), k.t(".")];
+      // "Therefore on AB, on the same side of it, no other point than C has its lines to A and B equal to CA, CB."
+      case "onlyOne": {
+        const [a, b] = c.base;
+        return [
+          k.t("Therefore on "), k.ref(seg(k, a + b), a + b), k.t(", on the same side of it, no other point than "), k.ref(c.point), k.t(" has its straight lines to "),
+          k.ref(a), k.t(" and "), k.ref(b), k.t(" equal to "), k.ref(seg(k, a + c.point), c.point + a), k.t(", "), k.ref(seg(k, b + c.point), c.point + b), k.t("."),
+        ];
+      }
       // "Therefore AB is not unequal to AC; it is therefore equal to it."
       case "equalSides": {
         const [x, y] = c.sides;
@@ -755,6 +799,7 @@ const MODERN: Record<string, string> = {
   "I.18": "In a triangle, the longer side faces the wider angle.",
   "I.19": "In a triangle, the wider angle faces the longer side.",
   "I.20": "Any two sides of a triangle add up to more than the third.",
+  "I.7": "On one side of a segment, only one point has given distances from its two ends.",
   "I.6": "In a triangle with two equal angles, the sides opposite them are equal.",
   "I.14": "Two lines from a point, on either side of a third, making 180° with it, form one straight line.",
 };
@@ -777,6 +822,7 @@ export const modern: Wording = {
       unequal: "One thing is greater than another.",
       straight: "Two lines continue one another in a straight line.",
       equalSides: "Two sides are equal.",
+      onlyOne: "There is no other such point.",
     }[model.conclusion.kind],
   close: () => "∎",
   angle: (id, k) => [k.ref(id, ANGLE + nameOf(id, k))],
@@ -809,6 +855,16 @@ export const modern: Wording = {
       return [k.t("Let "), k.ref(objects[0].id), k.t(" be a triangle with "), ...k.magnitude(h.greater, gw), { text: "\u00a0>\u00a0", eq: [h.greater, h.less] }, ...k.magnitude(h.less, lw), k.t(".")];
     }
     if (objects.length === 1 && objects[0].kind === "triangle" && !conditions?.length) return [k.t("Let "), k.ref(objects[0].id), k.t(" be a triangle.")];
+    // "Let AC and CB be drawn from the ends of AB, meeting at C."
+    const c7 = k.model.conclusion;
+    if (c7.kind === "onlyOne") {
+      const [a, b] = c7.base;
+      const p = c7.point;
+      return [
+        k.t("Let "), k.ref(seg(k, a + p), a + p), k.t(" and "), k.ref(seg(k, p + b), p + b), k.t(" be drawn from the ends of "), k.ref(seg(k, a + b), a + b),
+        k.t(", meeting at "), k.ref(p), k.t("."),
+      ];
+    }
     // "Let ∠BAC be an angle."
     if (objects.length === 1 && objects[0].kind === "angle") return [k.t("Let "), ...modern.angle(objects[0].id, k), k.t(" be an angle.")];
     // "Let BC and BD, on either side of AB, make ∠ABC + ∠ABD = 180°."
@@ -1021,6 +1077,16 @@ export const modern: Wording = {
       const back = [...theirs].reverse().join("");
       return [k.t("Suppose "), k.ref(seg(k, mine), mine), k.t(" does not continue "), k.ref(seg(k, theirs), back), k.t(" in a straight line.")];
     }
+    // "Suppose another point D, on the same side of AB, had AD = AC and DB = CB."
+    if (step.assumes) {
+      const p = step.objects[0];
+      const [m0, m1] = step.written.map(([m]) => m);
+      const base = m0.replace(p, "") + m1.replace(p, "");
+      return [
+        k.t("Suppose another point "), k.ref(p), k.t(", on the same side of "), k.ref(seg(k, base), base), k.t(", had "),
+        ...k.list(step.assumes.map((a, i) => k.eq(a, step.written[i]))), k.t("."),
+      ];
+    }
     // "Suppose AB ≠ AC, say AB > AC."
     if (step.relaxes && step.cases.length === 1 && step.cases[0].kind === "greater") {
       const c = step.cases[0];
@@ -1031,6 +1097,13 @@ export const modern: Wording = {
     return [k.t("Suppose not: then "), ...(step.cases as (Equality | Unequal)[]).flatMap((c, i) => [...(i ? [k.t(" or ")] : []), ...relation(c, step.written[i], k, false)]), k.t(".")];
   },
   absurd(step, k) {
+    // "But ∠CDB > ∠DCB was shown too: they cannot be both equal and unequal."
+    if (step.both) {
+      return [
+        k.t("But "), ...unequal({ kind: "greater", greater: step.whole, less: step.part }, k, false, step.written),
+        k.t(" was shown too: they cannot be both equal and unequal, so the supposition is impossible."),
+      ];
+    }
     // "But ∠ABE is only part of ∠ABD, so they cannot be equal: impossible."
     return [
       k.t("But "), ...k.magnitude(step.part, step.written[1]), k.t(" is only part of "), ...k.magnitude(step.whole, step.written[0]),
@@ -1053,6 +1126,11 @@ export const modern: Wording = {
     switch (c.kind) {
       case "unequal":
         return [k.t("Hence "), ...unequal(c.claim, k, false, c.written), k.t(".")];
+      // "Hence C is the only point on this side of AB at these distances from A and B."
+      case "onlyOne": {
+        const [a, b] = c.base;
+        return [k.t("Hence "), k.ref(c.point), k.t(" is the only point on this side of "), k.ref(seg(k, a + b), a + b), k.t(" at these distances from "), k.ref(a), k.t(" and "), k.ref(b), k.t(".")];
+      }
       // "Hence AB = AC."
       case "equalSides":
         return [k.t("Hence "), k.ref(c.sides[0], c.written[0]), { text: "\u00a0=\u00a0", eq: c.sides }, k.ref(c.sides[1], c.written[1]), k.t(".")];

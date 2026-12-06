@@ -582,6 +582,16 @@ export interface Unequality {
   written?: [string, string];
 }
 
+/**
+ * "There cannot be … another point" (I.7): C, on this side of the line AB, is the only point at
+ * its distances from A and B; supposing another was found absurd.
+ */
+export interface OnlyOne {
+  kind: "onlyOne";
+  point: string;
+  base: [string, string];
+}
+
 /** "AB is equal to AC" (I.6): two sides shown equal, by ruling out that either is greater. */
 export interface EqualSides {
   kind: "equalSides";
@@ -590,7 +600,7 @@ export interface EqualSides {
   written: [string, string];
 }
 
-export type Conclusion = EqualSides | Equilateral | PlacedEqual | CutOff | BisectedAngle | BisectedLine | Congruent | EqualAngles | Perpendicular | AngleSum | Unequality | Straight;
+export type Conclusion = OnlyOne | EqualSides | Equilateral | PlacedEqual | CutOff | BisectedAngle | BisectedLine | Congruent | EqualAngles | Perpendicular | AngleSum | Unequality | Straight;
 
 /**
  * A hypothesis on the givens: one line greater than another (I.3: AB the greater, CF the less), or
@@ -668,6 +678,8 @@ export type Step =
       /** How the author wrote each case's two sides. */
       written: [string, string][];
       relaxes?: GeoObject[];
+      /** What the case takes as so while it lasts (I.7: AD = AC, DB = CB, for a point D supposed). */
+      assumes?: Equality[];
       objects: string[];
       justification: Justification;
     }
@@ -682,6 +694,11 @@ export type Step =
       part: string;
       /** The whole and the part as the claim wrote them. */
       written: [string, string];
+      /**
+       * Shown both equal and greater (I.7: CDB = DCB, and much greater), not a whole equal to its
+       * part: `whole` the greater, `part` the less.
+       */
+      both?: boolean;
       objects: string[];
       justification: Justification;
     }
@@ -778,6 +795,7 @@ export function conclusionSegments(model: ProofModel): string[] {
   if (c.kind === "congruent") return c.base;
   if (c.kind === "equalAngles" || c.kind === "angleSum" || c.kind === "unequal" || c.kind === "straight") return [];
   if (c.kind === "equalSides") return [...c.sides];
+  if (c.kind === "onlyOne") return [];
   if (c.kind === "perpendicular") return [c.line];
   const [a, b, v] = c.vertices;
   return [segmentBetween(a, b), segmentBetween(b, v), segmentBetween(v, a)].filter((x): x is string => !!x);

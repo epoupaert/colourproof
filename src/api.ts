@@ -272,6 +272,8 @@ export const sum = (...angles: string[]): string => sumOf(angles);
 export const twoRightAngles = sumOf([RIGHT, RIGHT]);
 /** Three points in a straight line: `straight("C", "B", "D")`, CB in a straight line with BD (I.14). */
 export const straight = (a: string, b: string, c: string): Straight => ({ kind: "straight", points: [a, b, c] });
+/** That no other point is as C is (I.7), as a conclusion: `only("C")`. */
+export const only = (point: string) => ({ kind: "onlyOne" as const, point });
 /** The case that it is not so, to be supposed and ruled out: `not(straight("C", "B", "D"))`. */
 export const not = (s: Straight): Straight => ({ ...s, not: !s.not });
 /** A hypothesis: the first line is greater than the second (I.3: `greater("AB", "CF")`). */
@@ -748,6 +750,7 @@ class ProofBuilder {
       unequal: "nothing: it proves one thing greater than another",
       straight: "nothing: it proves two lines in a straight line",
       equalSides: "nothing: it proves two sides equal",
+      onlyOne: "nothing: it proves no other point can be so",
       perpendicular: "a straight line at right angles to another",
     }[c.kind];
     const fail = (why: string): never => {
@@ -1066,6 +1069,10 @@ class ProofBuilder {
       for (const f of facts) for (const [p, q] of [[f.left, f.right], [f.right, f.left]]) {
         if (!grounds && isAngle(p) && sums.equal(q, l) && sums.contains(g, p)) grounds = { kind: "part", whole: g, part: p, equal: { kind: "eq", left: p, right: l } };
       }
+      // The claimed whole equal to one the part lies in (I.7: ACD = ADC, and ACD holds DCB).
+      for (const f of facts) for (const [p, q] of [[f.left, f.right], [f.right, f.left]]) {
+        if (!grounds && isAngle(p) && sums.equal(q, g) && sums.contains(p, l)) grounds = { kind: "part", whole: p, part: l, equal: { kind: "eq", left: p, right: g } };
+      }
       // "Much greater": the part already shown greater than the claimed one (I.18).
       for (const u of unequals) {
         if (!grounds && isAngle(u.greater) && sums.equal(u.less, l) && sums.contains(g, u.greater)) grounds = { kind: "part", whole: g, part: u.greater, through: u };
@@ -1170,6 +1177,12 @@ class ProofBuilder {
       return this.supposeBent(bent);
     }
     const plain = cases as (Equality | Unequal)[];
+    // Lines to a point not drawn (I.7's D: AD = AC, DB = CB): another point, supposed.
+    const unknown = [...new Set(plain.flatMap((c) => (c.kind === "eq" ? [...c.left, ...c.right] : [])).filter((p) => !this.find(p)))];
+    if (unknown.length) {
+      if (unknown.length !== 1 || plain.some((c) => c.kind !== "eq")) throw new Error(`suppose: one point not yet drawn, at lengths equal to drawn lines`);
+      return this.supposeAnother(unknown[0], plain as Equality[]);
+    }
     const holdsHere = (c: Equality | Unequal) => {
       if (c.kind !== "greater") return true;
       const [x, y] = [c.greater, c.less].map((n) => (n.length === 2 ? this.findSegment(n)?.id : this.findAngle(n)));
@@ -1217,6 +1230,45 @@ class ProofBuilder {
     return this;
   }
 
+  /**
+   * "For, if possible, let two other straight lines AD, DB be constructed on AB, on the same side
+   * of it, meeting in another point D, equal to AC, CB" (I.7): D where the lengths put it, which is
+   * where C is, and, while the case lasts, where the layout draws it; its lines drawn.
+   */
+  private supposeAnother(p: string, cases: Equality[]): this {
+    const at = this.steps.length;
+    const said = `suppose ${cases.map((c) => `${c.left} = ${c.right}`).join(", ")}`;
+    // Each case: a line from a known point to p, equal to a drawn line from that point.
+    const legs = cases.map((c) => {
+      const [mine, theirs] = c.left.includes(p) ? [c.left, c.right] : [c.right, c.left];
+      const from = mine.replace(p, "");
+      if (mine.length !== 2 || !theirs.includes(from) || !this.findSegment(theirs)) throw new Error(`${said}: ${mine} must be equal to a drawn line from ${from}`);
+      return { from, mine, theirs, twin: theirs.replace(from, "") };
+    });
+    if (legs.length !== 2 || legs[0].twin !== legs[1].twin) throw new Error(`${said}: two lines, from the ends of a line to ${p}, equal to two lines from them to one point`);
+    const base: [string, string] = [legs[0].from, legs[1].from];
+    const twin = legs[0].twin;
+    const scene = this.scene();
+    const [b0, b1, t] = [...base, twin].map((x) => scene.get(x));
+    const pos = this.positions?.[p];
+    if (b0?.kind !== "point" || b1?.kind !== "point" || t?.kind !== "point") throw new Error(`${said}: ${base.join(", ")} and ${twin} are not placed`);
+    if (!pos) throw new Error(`layout: no position for point ${p}, as the case supposes it`);
+    const left = isLeftOf(t.p, b0.p, b1.p);
+    if (isLeftOf(vec(pos[0], pos[1]), b0.p, b1.p) !== left || dist(vec(pos[0], pos[1]), t.p) < 20) {
+      throw new Error(`layout: put ${p} apart from ${twin}, on the same side of ${base.join("")}, as the case supposes it`);
+    }
+    const lengths = legs.map((l) => [...l.theirs] as [string, string]) as [[string, string], [string, string]];
+    this.add({ kind: "apex", id: p, introducedAt: at, base, lengths, left });
+    this.supposing = [{ kind: "point", id: p, introducedAt: at, initial: vec(pos[0], pos[1]) }];
+    const lines = legs.map((l) => this.addSegment(new SegmentSpec([l.from, p] as [string, string]), at));
+    const assumes = legs.map((l, i): Equality => ({ kind: "eq", left: lines[i], right: this.findSegment(l.theirs)!.id }));
+    this.steps.push({
+      kind: "suppose", cases: assumes, written: legs.map((l) => [l.mine, l.theirs] as [string, string]), relaxes: this.supposing, assumes,
+      objects: [p, ...lines], justification: { kind: "supposed" },
+    });
+    return this;
+  }
+
   private supposeBent(s: Straight): this {
     const [a, b, c] = s.points;
     const said = `suppose not(straight(${a}${b}${c}))`;
@@ -1244,9 +1296,23 @@ class ProofBuilder {
    */
   absurd(j: Justification): this {
     if (!this.supposing) throw new Error("absurd: no case is supposed");
-    if (j.kind !== "by" || j.ref !== "C.N. 5") throw new Error("absurd: by(CN[5]), the whole greater than the part");
     const from = this.steps.map((s) => s.kind).lastIndexOf("suppose");
     const sums = this.sums();
+    // "But it was also proved much greater than it: which is impossible" (I.7): equal, and greater, at once.
+    if (j.kind === "unstated" && j.reason === "trichotomy") {
+      const inside = this.steps.slice(from + 1);
+      for (const s of [...inside].reverse()) {
+        if (s.kind !== "claim") continue;
+        const u = inside.find((x) => x.kind === "compare" && [x.claim.greater, x.claim.less].sort().join() === [s.claim.left, s.claim.right].sort().join());
+        if (u?.kind !== "compare") continue;
+        const w: [string, string] = u.written;
+        this.steps.push({ kind: "absurd", equal: s.claim, whole: u.claim.greater, part: u.claim.less, written: w, both: true, objects: [u.claim.greater, u.claim.less], justification: j });
+        this.supposing = undefined;
+        return this;
+      }
+      throw new Error("absurd: nothing shown in this case is both equal to another and greater");
+    }
+    if (j.kind !== "by" || j.ref !== "C.N. 5") throw new Error(`absurd: by(CN[5]), the whole greater than the part, or assumed("trichotomy"), equal and greater at once`);
     let found: { equal: Equality; whole: string; part: string; written: [string, string] } | undefined;
     for (const s of this.steps.slice(from + 1).reverse()) {
       if (found || s.kind !== "claim") continue;
@@ -1393,7 +1459,8 @@ class ProofBuilder {
     // What is shown inside a case supposed and ended in absurdity no longer stands.
     const ended = casesOf({ steps: this.steps }).filter((c) => this.steps[c.to]?.kind === "absurd");
     for (const [i, s] of this.steps.entries()) {
-      if (ended.some((c) => i > c.from && i <= c.to)) continue;
+      if (ended.some((c) => i >= c.from && i <= c.to)) continue;
+      if (s.kind === "suppose" && s.assumes) facts.push(...s.assumes);
       if (s.kind === "claim") facts.push(s.claim);
       if (s.kind === "given" && s.conditions) facts.push(...s.conditions);
       // Each right, and the two together two right angles.
@@ -1807,12 +1874,22 @@ class ProofBuilder {
    * What the proof establishes, and the finished model: `triangle("A", "B", "C").equilateral()`,
    * or `segment("A", "L").from("A").equals("BC")`.
    */
-  concludes(what: TriangleSpec | SegmentSpec | AngleSpec | Equality | Unequal | Straight): ProofModel {
+  concludes(what: TriangleSpec | SegmentSpec | AngleSpec | Equality | Unequal | Straight | { kind: "onlyOne"; point: string }): ProofModel {
     let conclusion: Conclusion;
     const facts = this.established();
     const scene = this.scene();
     const same = this.sameness(facts, scene);
-    if (!(what instanceof TriangleSpec || what instanceof SegmentSpec || what instanceof AngleSpec) && what.kind === "straight") {
+    if (!(what instanceof TriangleSpec || what instanceof SegmentSpec || what instanceof AngleSpec) && what.kind === "onlyOne") {
+      // "Therefore there cannot be another point" (I.7): another supposed, at C's lengths, and found absurd.
+      const found = casesOf({ steps: this.steps }).find(({ from, to }) => {
+        const s = this.steps[from];
+        return this.steps[to]?.kind === "absurd" && s.kind === "suppose" && !!s.assumes && s.written.every(([, theirs]) => theirs.includes(what.point));
+      });
+      const s = found && this.steps[found.from];
+      if (s?.kind !== "suppose") throw new Error(`concludes only(${what.point}): no other point like it is supposed and found absurd`);
+      const base = s.written.map(([, theirs]) => theirs.replace(what.point, "")) as [string, string];
+      conclusion = { kind: "onlyOne", point: what.point, base };
+    } else if (!(what instanceof TriangleSpec || what instanceof SegmentSpec || what instanceof AngleSpec) && what.kind === "straight") {
       // "Therefore CB is in a straight line with BD": its denial supposed, and ended in absurdity.
       const [a, b, c] = what.points;
       const denied = this.steps.some(
