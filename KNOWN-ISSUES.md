@@ -55,8 +55,10 @@ Strike an item when it is fixed, with the commit.
 
 12. **I.14's "equal" angles ABE and ABD share one colour.** May help show the absurdity, or look odd.
     Open question for the author.
-13. **Dragging inside a case is not re-checked.** In I.14 and I.6 a drag could swap which angle is
-    the whole and which the part, while the prose stays fixed. Only the layout is checked.
+13. ~~**Dragging inside a case is not re-checked.**~~ Fixed: while dragging, the case's figure must
+    keep what the case supposes and the whole and part its absurdity compares; otherwise a notice
+    says so and the figure stops before the case. Only I.7 can break this way (D stays where the
+    layout puts it); I.6's A keeps unequal base angles and I.14's D its turn, whatever is dragged.
 14. ~~**I.8's chip for I.7 opens the reference slip,** not I.7's proof.~~ Not a fault: the slip
     links to the proof of any proposition built, and I.7 now is.
 15. ~~**A sheet names lines by id, not as the caller wrote them:** I.6's I.3 sheet reads "construct

@@ -2,7 +2,7 @@ import "./style.css";
 import { PROOFS } from "../proofs";
 import { createFigure, frameFor, HOME, sameCamera, tones, VIEW, type Box, type Camera, type Tone, type View } from "./figure";
 import { dist, type Vec } from "./geometry";
-import { ANGLE, casesOf, conclusionSegments, evaluate, holds, partsOf, RIGHT, isFree, placeAcross, placeAlong, placePolar, placeRaised, supposedAt, type GeoObject, type ProofModel, type Scene } from "./model";
+import { ANGLE, casesOf, type Greater, conclusionSegments, evaluate, holds, partsOf, RIGHT, isFree, placeAcross, placeAlong, placePolar, placeRaised, supposedAt, type GeoObject, type ProofModel, type Scene } from "./model";
 import { register } from "./registry";
 import { optimise } from "./layout";
 import { dragHint, eyebrow, prose, type ProseStep, type Reused, type Run } from "./prose";
@@ -868,6 +868,16 @@ function mount(model: ProofModel, kept?: Kept): Mounted {
       }));
     }),
   ];
+  // Nor, inside a case, when its figure no longer shows what the case rests on: what it supposes
+  // (I.6: AB the greater), and the whole and part its absurdity compares (I.14: ABD and ABE).
+  const supposed = casesOf(model).flatMap(({ from, to }) => {
+    const s = model.steps[from];
+    const end = model.steps[to];
+    const said = (written: [string, string] | undefined, h: Greater) => (id: string) => (written ? (id === h.greater ? written[0] : written[1]) : id);
+    const own = s.kind === "suppose" ? s.cases.flatMap((c, i) => (c.kind === "greater" ? [{ h: c as Greater, at: from, label: said(c.said === "less" ? [s.written[i][1], s.written[i][0]] : s.written[i], c) }] : [])) : [];
+    const rests = end?.kind === "absurd" ? [{ h: { kind: "greater" as const, greater: end.whole, less: end.part }, at: to, label: said(end.written, { kind: "greater", greater: end.whole, less: end.part }) }] : [];
+    return [...own, ...rests];
+  });
   const notice = el("notice");
   /** Why the figure cannot be built as dragged, if it cannot, and how far it can still be drawn. */
   const blocked = (scene: Scene): { why: string; reach: number } | null => {
@@ -881,6 +891,17 @@ function mount(model: ProofModel, kept?: Kept): Mounted {
       const supposing = supposedAt(model, step);
       return supposing ? evaluate(model, state.free, undefined, supposing) : scene;
     };
+    const unsupposed = supposed.find(({ h, at: step }) => !holds(h, at(step)));
+    if (unsupposed) {
+      const kind = (id: string) => model.objects.find((o) => o.id === id)?.kind;
+      // Named as the text names them: ∠CDB, triangle DBC, AB.
+      const named = (id: string) => (kind(id) === "angle" ? "∠" : kind(id) === "triangle" ? "triangle " : "") + unsupposed.label(id);
+      const [g, l] = [named(unsupposed.h.greater), named(unsupposed.h.less)];
+      const more = kind(unsupposed.h.less) === "angle" ? "wider" : kind(unsupposed.h.less) === "triangle" ? "larger" : "longer";
+      // Drawn up to the step before the case begins.
+      const begins = casesOf(model).find((c) => c.from <= unsupposed.at && unsupposed.at <= c.to)!.from;
+      return { why: `In the case supposed, ${l} is now ${more} than ${g}, but the proof needs ${g} to be the greater. Drag back.`, reach: Math.max(begins - 1, 0) };
+    }
     const broken = hypotheses.find(({ h, at: step }) => !holds(h, at(step)));
     if (!broken) return null;
     const [g, l] = [broken.label(broken.h.greater), broken.label(broken.h.less)];

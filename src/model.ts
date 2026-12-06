@@ -623,7 +623,12 @@ export const angleSize = (s: { v: Vec; a: Vec; b: Vec }): number => {
 
 /** A line's length (a produced line's, to its end) or an angle's size, on a figure; NaN for anything else. */
 export const measure = (s: Shape | null | undefined): number =>
-  s?.kind === "segment" ? dist(s.a, s.b) : s?.kind === "ray" ? dist(s.a, s.end) : s?.kind === "angle" ? angleSize(s) : NaN;
+  s?.kind === "segment" ? dist(s.a, s.b)
+  : s?.kind === "ray" ? dist(s.a, s.end)
+  : s?.kind === "angle" ? angleSize(s)
+  // A triangle by its area (I.6: DBC, the less, inside ACB).
+  : s?.kind === "triangle" ? Math.abs((s.pts[1].x - s.pts[0].x) * (s.pts[2].y - s.pts[0].y) - (s.pts[2].x - s.pts[0].x) * (s.pts[1].y - s.pts[0].y)) / 2
+  : NaN;
 
 /** Whether a hypothesis holds on a figure (a line that cannot be built holds nothing). */
 export function holds(h: Greater, scene: Scene): boolean {
