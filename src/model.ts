@@ -380,7 +380,9 @@ export type Justification =
   | { kind: "by"; ref: string }
   | { kind: "unstated"; reason: string }
   /** A point taken anywhere: Euclid's "at random". */
-  | { kind: "atRandom" };
+  | { kind: "atRandom" }
+  /** "If not": the other cases, supposed so as to be ruled out. */
+  | { kind: "supposed" };
 
 export interface Equality {
   kind: "eq";
@@ -439,7 +441,9 @@ export type CompareGrounds =
   /** The same angles added to each side of an inequality: `from`, and what is added. */
   | { kind: "added"; from: Unequal; added: string[] }
   /** One side of an inequality replaced by what it equals: `from`, and that equality. */
-  | { kind: "substituted"; from: Unequal; equal: Equality };
+  | { kind: "substituted"; from: Unequal; equal: Equality }
+  /** The one case left when the others are ruled out (I.19: neither equal nor less, so greater). */
+  | { kind: "remaining"; refuted: (Equality | Unequal)[] };
 
 export interface Equilateral {
   kind: "equilateral";
@@ -595,6 +599,30 @@ export type Step =
       /** How the author wrote the two segments ("CA" for the segment AC). */
       written: [string, string];
       grounds?: Grounds;
+      objects: string[];
+      justification: Justification;
+    }
+  /** "For, if not, AC is either equal to AB or less": the other cases, to be ruled out one by one (I.19). */
+  | {
+      kind: "suppose";
+      cases: (Equality | Unequal)[];
+      /** How the author wrote each case's two sides. */
+      written: [string, string][];
+      objects: string[];
+      justification: Justification;
+    }
+  /**
+   * "Now AC is not equal to AB; for then the angle ABC would also have been equal to the angle
+   * ACB; but it is not": a case ruled out, what the reason would then give (`would`, its angles
+   * named as written), and what is given or shown against it.
+   */
+  | {
+      kind: "refute";
+      case: Equality | Unequal;
+      written: [string, string];
+      would: Equality | Unequal;
+      wouldWritten: [string, string];
+      against: Unequal;
       objects: string[];
       justification: Justification;
     }

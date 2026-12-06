@@ -119,6 +119,10 @@ function write(model: ProofModel, wording: Wording): { steps: ProseStep[]; concl
       case "compare":
         // Each side named as written: the same angle may be written two ways (ACB, BCA in I.17).
         return wording.compare(step, k);
+      case "suppose":
+        return wording.suppose(step, k);
+      case "refute":
+        return wording.refute(step, k);
       case "apply":
         return wording.reuse(step, k);
       case "superpose":
@@ -178,6 +182,8 @@ function write(model: ProofModel, wording: Wording): { steps: ProseStep[]; concl
         return { label: "Unstated", unstated: true, reason: j.reason };
       case "atRandom":
         return { label: "Any point", unstated: false };
+      case "supposed":
+        return { label: "Suppose", unstated: false };
     }
   };
 

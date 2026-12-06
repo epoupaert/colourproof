@@ -242,7 +242,7 @@ export const Def = { 10: "Def. 10", 15: "Def. 15" } as const satisfies Record<nu
 /** Euclid's common notions. */
 export const CN = { 1: "C.N. 1", 2: "C.N. 2", 3: "C.N. 3", 4: "C.N. 4", 5: "C.N. 5" } as const satisfies Record<number, RefName>;
 /** Propositions cited for what they state (a theorem used in a claim, like I.4 in I.10). */
-export const Prop = { 4: "I.4", 5: "I.5", 7: "I.7", 8: "I.8", 13: "I.13", 15: "I.15", 16: "I.16" } as const satisfies Record<number, RefName>;
+export const Prop = { 4: "I.4", 5: "I.5", 7: "I.7", 8: "I.8", 13: "I.13", 15: "I.15", 16: "I.16", 18: "I.18" } as const satisfies Record<number, RefName>;
 
 /** A reference given as a proposition (`by(I1)`): what it constructs is brought in as one step. */
 export type ByProposition = Justification & { proof: ProofModel };
@@ -372,12 +372,15 @@ class ProofBuilder {
     // Hypotheses, by the lines they compare; they must hold on the figure as placed.
     const named = (n: string) => {
       if (n.length !== 3) return this.segmentByName(n).id;
-      const a = this.findAngle(n);
+      // An angle of a given triangle (I.19's ABC) is given with it.
+      const ofTriangle = this.objects.some((o) => o.kind === "triangle" && [...n].every((p) => o.vertices.includes(p)));
+      const a = this.findAngle(n) ?? (ofTriangle ? this.addAngle(n, this.steps.length) : undefined);
       if (!a) throw new Error(`given: the angle ${n} is not given`);
       return a;
     };
     const assumed = hypotheses.map((h): Greater => ({ kind: "greater", greater: named(h.greater), less: named(h.less) }));
-    for (const h of assumed) if (!holds(h, scene)) throw new Error(`layout: ${h.greater} is not greater than ${h.less}`);
+    const placed = evaluate({ objects: this.objects });
+    for (const h of assumed) if (!holds(h, placed)) throw new Error(`layout: ${h.greater} is not greater than ${h.less}`);
     const written = conditions.map((c) => [c.left, c.right] as [string, string]);
     const hypothesesWritten = hypotheses.map((h) => [h.greater, h.less] as [string, string]);
     this.steps.push({
@@ -1025,6 +1028,15 @@ class ProofBuilder {
       const from = added.length ? unequals.find((u) => sums.equal(u.greater, sumOf(sums.minus(pg, added)!)) && sums.equal(u.less, sumOf(sums.minus(pl, added)!))) : undefined;
       if (!from) throw new Error(`${said}: the same angles are not added to each side of an inequality shown`);
       grounds = { kind: "added", from, added };
+    } else if (j.kind === "unstated" && j.reason === "trichotomy") {
+      // The other two cases of the same two magnitudes, each ruled out.
+      const refuted = this.steps.flatMap((s) => (s.kind === "refute" ? [s.case] : []));
+      const of = (c: Equality | Unequal, a: string, b: string) =>
+        c.kind === "eq" ? (c.left === a && c.right === b) || (c.left === b && c.right === a) : c.greater === a && c.less === b;
+      const equal = refuted.find((c) => c.kind === "eq" && of(c, g, l));
+      const less = refuted.find((c) => c.kind === "greater" && of(c, l, g));
+      if (!equal || !less) throw new Error(`${said}: ${claim.greater} is not yet shown neither equal to ${claim.less} nor less`);
+      grounds = { kind: "remaining", refuted: [equal, less] };
     } else if (j.kind === "unstated" && j.reason === "equalsReplaced") {
       const linked = (e: Equality, a: string, b: string) => (sums.equal(e.left, a) && sums.equal(e.right, b)) || (sums.equal(e.left, b) && sums.equal(e.right, a));
       for (const u of unequals) for (const e of facts) {
@@ -1033,7 +1045,7 @@ class ProofBuilder {
       }
       if (!grounds) throw new Error(`${said}: no inequality shown has one side equal to this`);
     } else {
-      throw new Error(`${said}: by(CN[5]), by(Prop[16]), assumed("unequalsAdded") or assumed("equalsReplaced")`);
+      throw new Error(`${said}: by(CN[5]), by(Prop[16]), assumed("unequalsAdded"), assumed("equalsReplaced") or assumed("trichotomy")`);
     }
     // The part a whole is compared through is shown too (I.18's ABD, inside ABC).
     const through = grounds.kind === "part" ? [grounds.part] : [];
@@ -1041,6 +1053,81 @@ class ProofBuilder {
     const c: Unequal = { kind: "greater", greater: g, less: l, ...(claim.said ? { said: claim.said } : {}) };
     this.steps.push({ kind: "compare", claim: c, written: [claim.greater, claim.less], grounds, objects, justification: j });
     return this;
+  }
+
+  /**
+   * "For, if not, AC is either equal to AB or less": the cases other than the one to be shown,
+   * supposed so as to rule each out (I.19). They compare the same two magnitudes.
+   */
+  suppose(...cases: (Equality | Unequal)[]): this {
+    const at = this.steps.length;
+    const written = cases.map((c): [string, string] => (c.kind === "eq" ? [c.left, c.right] : c.said === "less" ? [c.less, c.greater] : [c.greater, c.less]));
+    const said = `suppose ${written.map((w) => w.join(" ? ")).join(", ")}`;
+    if (!cases.length) throw new Error(`${said}: suppose at least one case`);
+    const ids = written.map((w) => w.map((n) => this.magnitude(n, at, said)) as [string, string]);
+    const pair = [...ids[0]].sort().join();
+    if (ids.some((p) => [...p].sort().join() !== pair)) throw new Error(`${said}: the cases must compare the same two things`);
+    const named = cases.map((c, i): Equality | Unequal => {
+      const [x, y] = ids[i];
+      return c.kind === "eq" ? { kind: "eq", left: x, right: y } : c.said === "less" ? { kind: "greater", greater: y, less: x, said: "less" } : { kind: "greater", greater: x, less: y };
+    });
+    this.steps.push({ kind: "suppose", cases: named, written, objects: [...ids[0]], justification: { kind: "supposed" } });
+    return this;
+  }
+
+  /**
+   * "Now AC is not equal to AB; for then the angle ABC would also have been equal to the angle
+   * ACB [I.5]; but it is not": a case supposed, ruled out. For two sides of a triangle, I.5 (were
+   * they equal) or I.18 (were one the greater) would say how the angles opposite them compare;
+   * what is given or shown of those angles says otherwise.
+   */
+  refute(what: Equality | Unequal, j: Justification): this {
+    const at = this.steps.length;
+    const written: [string, string] = what.kind === "eq" ? [what.left, what.right] : what.said === "less" ? [what.less, what.greater] : [what.greater, what.less];
+    const said = `refute ${written.join(what.kind === "eq" ? " = " : what.said === "less" ? " < " : " > ")}`;
+    const [x, y] = written.map((n) => this.magnitude(n, at, said));
+    const supposed = this.steps.flatMap((s) => (s.kind === "suppose" ? s.cases : []));
+    const c: Equality | Unequal =
+      what.kind === "eq" ? { kind: "eq", left: x, right: y } : what.said === "less" ? { kind: "greater", greater: y, less: x, said: "less" } : { kind: "greater", greater: x, less: y };
+    const same = (a: Equality | Unequal, b: Equality | Unequal) => JSON.stringify(a) === JSON.stringify(b) || (a.kind === "eq" && b.kind === "eq" && a.left === b.right && a.right === b.left);
+    if (!supposed.some((s) => same(s, c))) throw new Error(`${said}: it is not supposed`);
+    if (j.kind !== "by" || (j.ref !== "I.5" && j.ref !== "I.18")) throw new Error(`${said}: by(Prop[5]) or by(Prop[18]), for two sides of a triangle`);
+    if (c.kind === "eq" ? j.ref !== "I.5" : j.ref !== "I.18") throw new Error(`${said}: ${j.ref} says nothing of this case`);
+    // Two sides from one point, the apex: PQ (x) and PR (y). The angle opposite x is at R, named P·R·Q; opposite y, at Q.
+    const [sx, sy] = [this.find(x), this.find(y)];
+    if (sx?.kind !== "segment" || sy?.kind !== "segment") throw new Error(`${said}: two sides of a triangle, so far`);
+    const apex = sx.ends.find((e) => sy.ends.includes(e));
+    if (!apex || sx.ends.every((e) => sy.ends.includes(e))) throw new Error(`${said}: ${written[0]} and ${written[1]} do not meet at a point`);
+    const q = sx.ends.find((e) => e !== apex)!;
+    const r = sy.ends.find((e) => e !== apex)!;
+    const scene = evaluate({ objects: this.objects });
+    const named = (n: string) => {
+      const shape = this.angleShape(n, scene);
+      return this.findAngle(n) ?? this.objects.find((o) => o.kind === "angle" && sameAngle(scene.get(o.id), shape))?.id ?? this.addAngle(n, at);
+    };
+    // Opposite x (at R, "ABC" for x = AC) and opposite y (at Q, "ACB"), as Heath names them.
+    const [ox, oy] = [apex + r + q, apex + q + r];
+    const [ax, ay] = [named(ox), named(oy)];
+    // I.5: x = y would make the angles opposite equal; I.18: x < y would make the angle opposite x the less.
+    const would: Equality | Unequal = c.kind === "eq" ? { kind: "eq", left: ax, right: ay } : c.greater === x ? { kind: "greater", greater: ax, less: ay } : { kind: "greater", greater: ay, less: ax, said: "less" };
+    // Named as the claim is: an equality's sides in turn, an inequality's greater first.
+    const wouldWritten: [string, string] = would.kind === "greater" && would.greater === ay ? [oy, ox] : [ox, oy];
+    const known = [...this.hypotheses(), ...this.unequals()];
+    const sizes = this.sums();
+    const against = known.find((u) =>
+      would.kind === "eq"
+        ? (sizes.equal(u.greater, ax) && sizes.equal(u.less, ay)) || (sizes.equal(u.greater, ay) && sizes.equal(u.less, ax))
+        : sizes.equal(u.greater, would.less) && sizes.equal(u.less, would.greater),
+    );
+    if (!against) throw new Error(`${said}: nothing given or shown of ${ox} and ${oy} says otherwise`);
+    this.steps.push({ kind: "refute", case: c, written, would, wouldWritten, against, objects: [x, y, ax, ay], justification: j });
+    return this;
+  }
+
+  /** What the givens assume (I.19: ABC the greater angle). */
+  private hypotheses(): Unequal[] {
+    const g = this.steps[0];
+    return g?.kind === "given" ? (g.hypotheses ?? []) : [];
   }
 
   /** Inequalities shown so far. */
@@ -1513,7 +1600,8 @@ class ProofBuilder {
         const drawn = shape && this.objects.find((o) => o.kind === "angle" && sameAngle(scene.get(o.id), shape));
         return this.findAngle(p) ?? drawn?.id ?? this.addAngle(p, this.steps.length - 1);
       };
-      const [g, l] = [what.greater, what.less].map((n) => (n.includes(SUM) ? sumOf(partsOf(n).map((p) => (p === RIGHT ? p : angle(p)))) : angle(n)));
+      const one = (p: string) => (p.length === 2 ? this.magnitude(p, this.steps.length - 1, said) : angle(p));
+      const [g, l] = [what.greater, what.less].map((n) => (n.includes(SUM) ? sumOf(partsOf(n).map((p) => (p === RIGHT ? p : angle(p)))) : one(n)));
       const sums = this.sums();
       if (!this.unequals().some((u) => sums.equal(u.greater, g) && sums.equal(u.less, l))) throw new Error(`${said}: it is not shown`);
       conclusion = { kind: "unequal", claim: { kind: "greater", greater: g, less: l, ...(what.said ? { said: what.said } : {}) }, written: [what.greater, what.less] };

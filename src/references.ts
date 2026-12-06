@@ -112,6 +112,11 @@ const references = {
       "and opposite angles.",
     gloss: "An angle outside a triangle, next to one of its sides produced, beats either angle across from it.",
   },
+  "I.18": {
+    name: "Proposition 18",
+    text: "In any triangle the greater side subtends the greater angle.",
+    gloss: "In a triangle, the longer side faces the wider angle.",
+  },
   "I.13": {
     name: "Proposition 13",
     text:
@@ -152,6 +157,13 @@ const unstated = {
     text:
       "Euclid adds the same angle to two unequal ones and takes the sums to be unequal the same way. His common " +
       "notions speak only of equals added to equals; this one, for unequals, was added to the list by later editors.",
+  },
+  trichotomy: {
+    name: "Not stated by Euclid",
+    text:
+      "Euclid takes it that of two magnitudes of one kind, one is greater than the other, or they are equal, or " +
+      "it is less, and never two of these at once. With two of the three ruled out, the third must hold. He uses " +
+      "it without stating it.",
   },
   equalsReplaced: {
     name: "Not stated by Euclid",

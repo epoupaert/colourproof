@@ -12,6 +12,21 @@ type Superpose = Extract<Step, { kind: "superpose" }>;
 type Coincide = Extract<Step, { kind: "coincide" }>;
 type Right = Extract<Step, { kind: "right" }>;
 type Compare = Extract<Step, { kind: "compare" }>;
+type Suppose = Extract<Step, { kind: "suppose" }>;
+type Refute = Extract<Step, { kind: "refute" }>;
+
+/** An equality or inequality between two magnitudes, as written, in the order said ("AC < AB"). */
+const relation = (c: Equality | Unequal, written: [string, string], k: Kit, words: boolean): Run[] =>
+  c.kind === "eq"
+    ? [...k.magnitude(c.left, written[0]), { text: words ? " is equal to " : "\u00a0=\u00a0", eq: [c.left, c.right] }, ...k.magnitude(c.right, written[1])]
+    : unequal(c, k, words, c.said === "less" ? [written[1], written[0]] : written);
+
+/** The two sides of a case as said: the first named first (AC, for "AC is less than AB"). */
+const termsOf = (c: Equality | Unequal): [string, string] =>
+  c.kind === "eq" ? [c.left, c.right] : c.said === "less" ? [c.less, c.greater] : [c.greater, c.less];
+
+/** Which of a proof's refutations this is: 0 for the first. */
+const refutationIndex = (step: Refute, k: Kit) => k.model.steps.filter((s) => s.kind === "refute").indexOf(step);
 
 /** A theorem shows something about what it is given; a problem builds something. */
 export const isTheorem = (model: ProofModel): boolean => ["congruent", "equalAngles", "angleSum", "unequal"].includes(model.conclusion.kind);
@@ -116,6 +131,10 @@ export interface Wording {
   right(step: Right, k: Kit): Run[];
   /** One magnitude greater than another. */
   compare(step: Compare, k: Kit): Run[];
+  /** "If not": the other cases, supposed. */
+  suppose(step: Suppose, k: Kit): Run[];
+  /** A case supposed, ruled out. */
+  refute(step: Refute, k: Kit): Run[];
   conclusion(c: Conclusion, k: Kit): Run[];
 }
 
@@ -244,6 +263,7 @@ const HEATH: Record<string, string> = {
     "opposite angles.",
   "I.17": "In any triangle two angles taken together in any manner are less than two right angles.",
   "I.18": "In any triangle the greater side subtends the greater angle.",
+  "I.19": "In any triangle the greater angle is subtended by the greater side.",
   "I.5":
     "In isosceles triangles the angles at the base are equal to one another, and, if the equal straight lines be " +
     "produced further, the angles under the base will be equal to one another.",
@@ -318,7 +338,10 @@ export const euclid: Wording = {
     if (objects.length === 1 && objects[0].kind === "triangle" && hypotheses?.length === 1 && !conditions?.length) {
       const h = hypotheses[0];
       const [gw, lw] = k.model.steps[0].kind === "given" ? (k.model.steps[0].hypothesesWritten?.[0] ?? []) : [];
-      return [k.t("Let "), k.ref(objects[0].id), k.t(" be a triangle having the side "), k.ref(h.greater, gw), { text: " greater than ", eq: [h.greater, h.less] }, k.ref(h.less, lw), k.t(".")];
+      // "having the side AC greater than AB" (I.18); "having the angle ABC greater than the angle BCA" (I.19).
+      const angles = k.model.objects.find((o) => o.id === h.greater)?.kind === "angle";
+      const [g, l] = angles ? [k.magnitude(h.greater, gw), k.magnitude(h.less, lw)] : [[k.t("the side "), k.ref(h.greater, gw)], [k.ref(h.less, lw)]];
+      return [k.t("Let "), k.ref(objects[0].id), k.t(" be a triangle having "), ...g, { text: " greater than ", eq: [h.greater, h.less] }, ...l, k.t(".")];
     }
     if (objects.length === 1 && objects[0].kind === "triangle" && !conditions?.length) return [k.t("Let "), k.ref(objects[0].id), k.t(" be a triangle.")];
     // "Let any straight line AB set up on the straight line CD make the angles CBA, ABD."
@@ -509,7 +532,42 @@ export const euclid: Wording = {
       // "Therefore the angles ABC, BCA are less than two right angles."
       case "substituted":
         return [k.t("Therefore "), ...said, k.t(".")];
+      // "Therefore AC is greater than AB."
+      case "remaining":
+        return [k.t("Therefore "), ...said, k.t(".")];
     }
+  },
+  suppose(step, k) {
+    // "For, if not, AC is either equal to AB or less."
+    const [subject, first] = [termsOf(step.cases[0])[0], step.written[0]];
+    const ways = step.cases.map((c, i): Run[] => {
+      const [x, y] = termsOf(c);
+      const other = step.written[i][1];
+      if (c.kind === "eq") return [{ text: "equal to ", eq: [x, y] }, ...k.magnitude(y, other)];
+      const word = c.said === "less" ? "less" : "greater";
+      // The second named already: "or less".
+      return i > 0 && other === first[1] ? [{ text: word, eq: [x, y] }] : [{ text: `${word} than `, eq: [x, y] }, ...k.magnitude(y, other)];
+    });
+    return [
+      k.t("For, if not, "), ...k.magnitude(subject, first[0]), k.t(ways.length > 1 ? " is either " : " is "),
+      ...ways.flatMap((w, i) => (i === 0 ? w : [k.t(" or "), ...w])), k.t("."),
+    ];
+  },
+  refute(step, k) {
+    // "Now AC is not equal to AB; for then the angle ABC would also have been equal to the angle ACB; but it is not."
+    // "Neither is AC less than AB, for then the angle ABC would also have been less than the angle ACB; but it is not."
+    const c = step.case;
+    const [x, y] = termsOf(c);
+    const rel = c.kind === "eq" ? "equal to" : c.said === "less" ? "less than" : "greater than";
+    const w = step.would;
+    const [wx, wy] = termsOf(w);
+    const [nx, ny] = w.kind === "eq" || w.said !== "less" ? step.wouldWritten : [step.wouldWritten[1], step.wouldWritten[0]];
+    const wrel = w.kind === "eq" ? "equal to" : w.said === "less" ? "less than" : "greater than";
+    const then: Run[] = [...k.magnitude(wx, nx), { text: ` would also have been ${wrel} `, eq: [wx, wy] }, ...k.magnitude(wy, ny), k.t("; but it is not.")];
+    const [subject, object] = [k.magnitude(x, step.written[0]), k.magnitude(y, step.written[1])];
+    return refutationIndex(step, k) === 0
+      ? [k.t("Now "), ...subject, { text: ` is not ${rel} `, eq: [x, y] }, ...object, k.t("; for then "), ...then]
+      : [k.t("Neither is "), ...subject, { text: ` ${rel} `, eq: [x, y] }, ...object, k.t(", for then "), ...then];
   },
   conclusion(c, k) {
     switch (c.kind) {
@@ -593,6 +651,7 @@ const MODERN: Record<string, string> = {
   "I.16": "Extend a side of a triangle: the angle outside is greater than either angle inside opposite it.",
   "I.17": "Any two angles of a triangle add up to less than 180°.",
   "I.18": "In a triangle, the longer side faces the wider angle.",
+  "I.19": "In a triangle, the wider angle faces the longer side.",
 };
 
 export const modern: Wording = {
@@ -639,7 +698,7 @@ export const modern: Wording = {
     if (objects.length === 1 && objects[0].kind === "triangle" && hypotheses?.length === 1 && !conditions?.length) {
       const h = hypotheses[0];
       const [gw, lw] = k.model.steps[0].kind === "given" ? (k.model.steps[0].hypothesesWritten?.[0] ?? []) : [];
-      return [k.t("Let "), k.ref(objects[0].id), k.t(" be a triangle with "), k.ref(h.greater, gw), { text: "\u00a0>\u00a0", eq: [h.greater, h.less] }, k.ref(h.less, lw), k.t(".")];
+      return [k.t("Let "), k.ref(objects[0].id), k.t(" be a triangle with "), ...k.magnitude(h.greater, gw), { text: "\u00a0>\u00a0", eq: [h.greater, h.less] }, ...k.magnitude(h.less, lw), k.t(".")];
     }
     if (objects.length === 1 && objects[0].kind === "triangle" && !conditions?.length) return [k.t("Let "), k.ref(objects[0].id), k.t(" be a triangle.")];
     // "Let ∠BAC be an angle."
@@ -823,7 +882,26 @@ export const modern: Wording = {
       // "Since ∠ACD + ∠ACB = 180°, ∠ABC + ∠BCA < 180°."
       case "substituted":
         return [k.t("Since "), ...k.eq(g.equal), k.t(", "), ...said, k.t(".")];
+      // "So AC > AB, the only case left."
+      case "remaining":
+        return [k.t("So "), ...said, k.t(", the only case left.")];
     }
+  },
+  suppose(step, k) {
+    // "Suppose not: then AC = AB or AC < AB."
+    return [k.t("Suppose not: then "), ...step.cases.flatMap((c, i) => [...(i ? [k.t(" or ")] : []), ...relation(c, step.written[i], k, false)]), k.t(".")];
+  },
+  refute(step, k) {
+    // "If AC = AB, then ∠ABC = ∠ACB, but ∠ABC > ∠BCA: so AC ≠ AB."
+    const c = step.case;
+    const [x, y] = termsOf(c);
+    const not = c.kind === "eq" ? "\u00a0≠\u00a0" : c.said === "less" ? " is not less than " : " is not greater than ";
+    const w = step.would;
+    const wouldAs: [string, string] = w.kind === "eq" || w.said !== "less" ? step.wouldWritten : [step.wouldWritten[1], step.wouldWritten[0]];
+    return [
+      k.t("If "), ...relation(c, step.written, k, false), k.t(", then "), ...relation(w, wouldAs, k, false), k.t(", but "),
+      ...unequal(step.against, k, false), k.t(": so "), ...k.magnitude(x, step.written[0]), { text: not, eq: [x, y] }, ...k.magnitude(y, step.written[1]), k.t("."),
+    ];
   },
   conclusion(c, k) {
     switch (c.kind) {
