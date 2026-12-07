@@ -1,6 +1,7 @@
 // SVG rendering of a proof's figure, with dragging of the free points.
 
 import { add, dist, scale, sub, vec, type Vec } from "./geometry";
+import { nameOf as propositionName } from "./book";
 import { callInternals, casesOf, equalityGroups, isFree, liesOn, type Circle, type GeoObject, type ProofModel, type Scene, type Segment, type Shape } from "./model";
 
 export const VIEW = { width: 800, height: 600, margin: 30 };
@@ -8,7 +9,7 @@ export const VIEW = { width: 800, height: 600, margin: 30 };
 /** Colour tokens, defined as CSS variables in style.css (Byrne palette). */
 export type Tone = "alpha" | "beta" | "ink" | "fill";
 
-const CIRCLE_TONES: Tone[] = ["alpha", "beta"];
+const CIRCLE_TONES: Tone[] = ["alpha", "beta", "fill"];
 /** Angles shown equal share a colour, as in Byrne; an angle equal to no other has one of its own. */
 const ANGLE_TONES: Tone[] = ["beta", "alpha", "fill", "ink"];
 /** Lines shown equal that no circle colours (I.4's sides): a colour a pair. */
@@ -36,7 +37,21 @@ function svg<K extends keyof SVGElementTagNameMap>(
 export function tones(model: ProofModel, concluded = false): Map<string, Tone> {
   const result = new Map<string, Tone>();
   const circles = model.objects.filter((o): o is Circle => o.kind === "circle");
-  circles.forEach((c, i) => result.set(c.id, CIRCLE_TONES[i] ?? "ink"));
+  // Circles take the palette in turn; equal circles, their drawn radii shown equal (My own 1's DH = EK),
+  // take one colour, as equal lines do.
+  const radiusOf = (c: Circle) =>
+    model.objects.find((o) => o.kind === "segment" && o.ends.includes(c.center) && o.ends.includes(c.through))?.id;
+  const equalLines = equalityGroups(model, concluded);
+  let unused = 0;
+  circles.forEach((c, i) => {
+    const r = radiusOf(c);
+    const group = r ? equalLines.find((g) => g.includes(r)) : undefined;
+    const twin = circles.slice(0, i).find((d) => {
+      const s = radiusOf(d);
+      return !!s && s !== r && !!group?.includes(s);
+    });
+    result.set(c.id, twin ? result.get(twin.id)! : (CIRCLE_TONES[unused++] ?? "ink"));
+  });
 
   const isRadius = (s: Segment, c: Circle) =>
     (s.ends[0] === c.center && liesOn(model.objects, s.ends[1], c)) ||
@@ -225,7 +240,7 @@ export function createFigure(
     {
       viewBox: `0 0 ${VIEW.width} ${VIEW.height}`,
       role: "img",
-      "aria-label": `Figure for Euclid ${model.id}`,
+      "aria-label": `Figure for ${propositionName(model.id)}`,
     },
     container,
   );
@@ -539,6 +554,31 @@ export function createFigure(
       return inFrame(add(p, vec(Math.cos(best.mid) * 22, Math.sin(best.mid) * 22)));
     };
 
+    /** Where a circle's name goes: around it at `gap` from its centre, away from the figure and from what is drawn there. */
+    const circleLabelSpot = (c: Vec, gap: number): Vec => {
+      const away = dist(c, centroid) < 1e-6 ? -Math.PI / 2 : Math.atan2(c.y - centroid.y, c.x - centroid.x);
+      const clearance = (p: Vec) =>
+        Math.min(
+          Infinity,
+          ...curves.map((k) => {
+            if (k.kind === "circle") return Math.abs(dist(p, k.c) - k.r);
+            const [a, b] = [k.a, k.kind === "ray" ? k.end : k.b];
+            const ab = sub(b, a);
+            const t = Math.max(0, Math.min(1, ((p.x - a.x) * ab.x + (p.y - a.y) * ab.y) / Math.max(ab.x * ab.x + ab.y * ab.y, 1e-12)));
+            return dist(p, add(a, scale(ab, t)));
+          }),
+        );
+      let best = { score: -Infinity, p: awayFrom(centroid, c, gap) };
+      for (let i = 0; i < 24; i++) {
+        const turn = away + (i * Math.PI) / 12;
+        const p = add(c, vec(Math.cos(turn) * gap, Math.sin(turn) * gap));
+        // Facing away counts; being on a line, much more.
+        const score = Math.cos(turn - away) + (clearance(p) < 14 ? -4 : 0);
+        if (score > best.score) best = { score, p };
+      }
+      return inFrame(best.p);
+    };
+
     // A line's direction, for labels of points on it.
     const along = (lineId: string | undefined): Vec | null => {
       const l = lineId ? scene.get(lineId) : null;
@@ -627,8 +667,9 @@ export function createFigure(
           break;
         case "circle": {
           for (const node of [part.shape, part.hit]) if (node) place(node, { cx: s.c.x, cy: s.c.y, r: s.r });
-          // On the far side of the circle from the figure, just outside it.
-          const at = awayFrom(centroid, s.c, s.r + 20);
+          // Just outside the circle, on its far side from the figure, clear of the lines and circles
+          // drawn there (My own 1's γ, centred where the figure is, has no far side).
+          const at = circleLabelSpot(s.c, s.r + 20);
           if (part.label) place(part.label, { x: at.x, y: at.y });
           break;
         }

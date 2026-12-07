@@ -120,8 +120,11 @@ function capabilitiesOf(proof: ProofModel): Capabilities {
     facts = [{ kind: "eq", left: sumOf(c.angles), right: sumOf([RIGHT, RIGHT]) }];
   } else if (c.kind === "perpendicular") {
     // It gives back the end of the line it draws that it was not given (I.11's F, I.12's H).
-    const line = byId.get(c.line) as Extract<GeoObject, { kind: "segment" }>;
-    gives = { kind: c.kind, points: line.ends.filter((x) => !inputs.includes(x)), objects: [c.line] };
+    // The line drawn, or a line produced (My own 1's FC to G), from its first point to its end.
+    const line = byId.get(c.line)!;
+    const ends =
+      line.kind === "segment" ? line.ends : line.kind === "extension" ? [line.from, proof.objects.find((o) => o.kind === "end" && o.line === line.id)!.id] : [];
+    gives = { kind: c.kind, points: ends.filter((x) => !inputs.includes(x)), objects: [c.line] };
     facts = [{ kind: "eq", left: c.angles[0], right: c.angles[1] }];
   } else if (c.kind === "bisectedLine") {
     gives = { kind: c.kind, points: [c.at], objects: [...c.halves] };

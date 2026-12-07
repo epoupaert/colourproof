@@ -4,7 +4,7 @@ import { BOOK_I } from "./book";
 
 describe("Book I", () => {
   it("has each proposition once: built (titled by its proof) or still to come (titled here)", () => {
-    const built = new Set(PROOFS.map((p) => Number(p.id.split(".")[1])));
+    const built = new Set(PROOFS.filter((p) => p.id.startsWith(`${BOOK_I.id}.`)).map((p) => Number(p.id.split(".")[1])));
     for (let n = 1; n <= BOOK_I.count; n++) {
       expect(built.has(n) !== (n in BOOK_I.toCome), `I.${n}`).toBe(true);
     }

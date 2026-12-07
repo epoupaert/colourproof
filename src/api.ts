@@ -1541,6 +1541,35 @@ class ProofBuilder {
       };
     }
 
+    if (j.ref === "C.N. 2" && this.find(eq.left)?.kind === "segment") {
+      // Equals added to equals (My own 1): DH of DC and CH, EK of EC and CK, with CD = CE and CH = CK.
+      const scene = this.scene();
+      const at = (p: string) => {
+        const s = scene.get(p);
+        return s?.kind === "point" ? s.p : null;
+      };
+      /** The two parts of a line, meeting at a point between its ends that is joined to both. */
+      const parts = (whole: string): [string, string][] => {
+        const [x, z] = ends(whole);
+        const [X, Z] = [at(x), at(z)];
+        return this.objects.flatMap((o) => {
+          if (scene.get(o.id)?.kind !== "point" || o.id === x || o.id === z) return [];
+          const Y = at(o.id);
+          const [a, b] = [this.findSegment(x + o.id), this.findSegment(o.id + z)];
+          if (!X || !Y || !Z || !a || !b || Math.abs(dist(X, Y) + dist(Y, Z) - dist(X, Z)) > 1e-6 * Math.max(1, dist(X, Z))) return [];
+          return [[a.id, b.id] as [string, string]];
+        });
+      };
+      const shown = (a: string, b: string) => facts.find((f) => (f.left === a && f.right === b) || (f.left === b && f.right === a));
+      for (const [l1, l2] of parts(eq.left)) for (const [r1, r2] of parts(eq.right)) {
+        for (const [p, q] of [[r1, r2], [r2, r1]]) {
+          const [f1, f2] = [shown(l1, p), shown(l2, q)];
+          if (f1 && f2) return { kind: "equalities", facts: [f1, f2] };
+        }
+      }
+      throw new Error(`${claimed}: ${written[0]} and ${written[1]} are not made of parts shown equal`);
+    }
+
     if (j.ref === "C.N. 2") {
       // "Since CBE = CBA + ABE, let EBD be added to each": what both sides have, added to what is equal.
       const [l, r] = [partsOf(eq.left), partsOf(eq.right)];
@@ -2028,13 +2057,27 @@ class ProofBuilder {
     } else if (what.perpendicular) {
       // "CF has been drawn at right angles to AB": it makes with AB adjacent angles shown right.
       const name = what.ends.join("");
-      const line = this.segmentByName(name);
+      const line = this.lineOrPart(name, this.steps.length);
       const to = this.segmentByName(what.perpendicular);
+      // The foot at one end (I.11's CF from C), or inside it, on a line produced through it: FC to G,
+      // and that again to I (My own 1). The points on a produced line: those of the line it continues.
+      const on = (id: string): string[] => {
+        const o = this.find(id);
+        if (o?.kind === "segment") return [...o.ends];
+        if (o?.kind !== "extension") return [];
+        const base = this.objects.find((b) => (b.kind === "segment" && !b.overlay && b.ends.includes(o.from) && b.ends.includes(o.through)) || (b.kind === "extension" && [b.from, this.endOf(b.id)].sort().join() === [o.from, o.through].sort().join()));
+        return [...new Set([...(base ? on(base.id) : [o.from, o.through]), this.endOf(o.id)!])];
+      };
+      const points = on(line.id);
+      const through = (v: string) => points.includes(v) && !line.ends.includes(v);
       const right = this.steps.find((s): s is Extract<Step, { kind: "right" }> => {
         if (s.kind !== "right" || s.on !== to.id) return false;
         const [l, r] = s.angles.map((id) => this.find(id) as Angle);
-        const end = line.ends.find((e) => e !== l.vertex);
-        return line.ends.includes(l.vertex) && !!end && l.arms.includes(end) && r.arms.includes(end);
+        if (line.ends.includes(l.vertex)) {
+          const end = line.ends.find((e) => e !== l.vertex);
+          return !!end && l.arms.includes(end) && r.arms.includes(end);
+        }
+        return through(l.vertex) && points.some((e) => e !== l.vertex && l.arms.includes(e) && r.arms.includes(e));
       });
       if (!right) throw new Error(`concludes: ${name} is not shown to make right angles with ${what.perpendicular}`);
       const foot = (this.find(right.angles[0]) as Angle).vertex;

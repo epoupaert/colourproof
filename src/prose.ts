@@ -3,6 +3,7 @@
 import { tones, type Tone } from "./figure";
 import { isFree, OUTSIDE, partsOf, RIGHT, SUM, type Extension, type Justification, type ProofModel, type Step } from "./model";
 import { register } from "./registry";
+import { placeOf } from "./book";
 import { euclid, isTheorem, type Kit, type Wording } from "./wordings";
 import type { Equality } from "./model";
 
@@ -246,8 +247,8 @@ export const plain = (runs: Run[]): string =>
 
 /** "Book I · Proposition 1 · Problem" */
 export function eyebrow(model: ProofModel): string {
-  const [book, number] = model.id.split(".");
-  return `Book ${book} · Proposition ${number} · ${isTheorem(model) ? "Theorem" : "Problem"}`;
+  const { book, number } = placeOf(model.id);
+  return `${book.name} · Proposition ${number} · ${isTheorem(model) ? "Theorem" : "Problem"}`;
 }
 
 /** "Drag A or B …", "Drag A, B or C …": the free points, which the reader can move. */

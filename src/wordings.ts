@@ -249,6 +249,8 @@ const sidesOf = (g: Triangles, k: Kit) => {
   };
 };
 
+/** Whether a proposition draws a perpendicular at a given point on the line (I.11), not from one off it (I.12). */
+const onLine = (model: ProofModel) => model.conclusion.kind === "perpendicular" && model.steps[0].objects.includes(model.conclusion.foot);
 /** Whether a perpendicular stands at a given point (I.11's C), or is let fall from one (I.12's C). */
 const footGiven = (c: Perpendicular, k: Kit) => k.model.steps[0].objects.includes(c.foot);
 /** The end of a perpendicular away from its foot. */
@@ -346,7 +348,10 @@ export const euclid: Wording = {
       bisectedLine: "To bisect a given finite straight line.",
       congruent: "If two triangles have two sides and the angle between them equal, they are equal in every part.",
       equalAngles: "If two triangles have their three sides equal, they have the angles equal.",
-      perpendicular: "To draw a straight line at right angles to a given straight line.",
+      // From a given point on it (I.11), or not on it (I.12).
+      perpendicular: onLine(model)
+        ? "To draw a straight line at right angles to a given straight line from a given point on it."
+        : "To draw a straight line perpendicular to a given straight line from a given point not on it.",
       angleSum: "If a straight line set up on a straight line make angles, they are equal to two right angles.",
       unequal: "One thing is greater than another.",
       straight: "Two straight lines are in a straight line with one another.",
@@ -585,6 +590,11 @@ export const euclid: Wording = {
       ];
     }
     const j = step.justification;
+    // "Since CD = CE and CH = CK, the whole DH = the whole EK."
+    if (g?.kind === "equalities" && j.kind === "by" && j.ref === "C.N. 2") {
+      const [l, r] = [step.claim.left, step.claim.right];
+      return [k.t("Since "), ...k.list(g.facts.map((f) => k.eq(f))), k.t(", the whole "), k.ref(l), k.t(" = the whole "), k.ref(r), k.t(".")];
+    }
     const said = j.kind === "by" ? SAID[j.ref] : undefined;
     // "Things equal to the same thing are equal to one another, so CA = CB."
     if (said && g?.kind === "coincide") return [k.t(`${said}, `), ...eq, k.t(".")];
@@ -849,7 +859,7 @@ export const modern: Wording = {
       bisectedLine: "Bisect a given segment.",
       congruent: "If two triangles have two sides and the angle between them equal, the third sides are equal and so are the other two angles.",
       equalAngles: "If two triangles have their three sides equal, their angles are equal.",
-      perpendicular: "Draw a line perpendicular to a given line.",
+      perpendicular: onLine(model) ? "Draw the perpendicular to a given line at a given point on it." : "Draw the perpendicular to a given line from a given point not on it.",
       angleSum: "A line standing on a straight line makes two angles that add up to 180°.",
       unequal: "One thing is greater than another.",
       straight: "Two lines continue one another in a straight line.",
@@ -1048,6 +1058,11 @@ export const modern: Wording = {
       if (j.kind === "by" && j.ref === "C.N. 3") {
         const [whole, part] = g.facts;
         return [k.t("Subtracting "), ...k.eq(part), k.t(" from "), ...k.eq(whole), k.t(" leaves "), ...eq, k.t(".")];
+      }
+      // "Adding CH = CK to CD = CE gives DH = EK."
+      if (j.kind === "by" && j.ref === "C.N. 2") {
+        const [first, then] = g.facts;
+        return [k.t("Adding "), ...k.eq(then), k.t(" to "), ...k.eq(first), k.t(" gives "), ...eq, k.t(".")];
       }
       // "Since AL = BG and BC = BG, AL = BC."
       return [k.t("Since "), ...k.list(g.facts.map((f) => k.eq(f))), k.t(", "), ...eq, k.t(".")];

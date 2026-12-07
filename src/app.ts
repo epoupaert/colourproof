@@ -9,7 +9,7 @@ import { dragHint, eyebrow, prose, type ProseStep, type Reused, type Run } from 
 import { REFERENCES, UNSTATED, type Reference } from "./references";
 import { WORDINGS, type WordingId } from "./wordings";
 import { renderContents } from "./contents";
-import { BOOK_I } from "./book";
+import { BOOK_I, nameOf, placeOf } from "./book";
 import { markFinished } from "./progress";
 
 /**
@@ -565,8 +565,12 @@ function mount(model: ProofModel, kept?: Kept): Mounted {
 
   // ---- Header ----------------------------------------------------------------
 
-  const [, number] = model.id.split(".");
-  document.title = `Euclid ${model.id} — Colourproof`;
+  const { book, number } = placeOf(model.id);
+  document.title = `${nameOf(model.id)} — Colourproof`;
+  // "Elements / Book I / Proposition 5"; "My own / Proposition 1".
+  el("crumb-work").hidden = el("crumb-work-sep").hidden = !book.within;
+  if (book.within) el("crumb-work").textContent = book.within;
+  el("crumb-book").textContent = book.name;
   el("crumb-current").textContent = `Proposition ${number}`;
   el("hint").textContent = dragHint(model);
   el("proof-eyebrow").textContent = eyebrow(model);
@@ -1092,7 +1096,17 @@ function mount(model: ProofModel, kept?: Kept): Mounted {
 
 /** The way on from a proposition's conclusion: the next one, or word that it is still to come. */
 function nextOf(model: ProofModel): HTMLElement | null {
-  const n = Number(model.id.split(".")[1]) + 1;
+  const { book: shelf, number } = placeOf(model.id);
+  const n = number + 1;
+  // In a book of one's own, the next one if there is one; nothing is announced to come.
+  if (shelf.id !== BOOK_I.id) {
+    const next = PROOFS.find((p) => p.id === `${shelf.id}.${n}`);
+    if (!next) return null;
+    const a = h("a", "next");
+    a.href = `#${next.id}`;
+    a.append(h("span", "next-label", "Next"), h("span", "next-title", `Proposition ${n}: ${next.title}`));
+    return a;
+  }
   if (n > BOOK_I.count) return null;
   const built = PROOFS.find((p) => p.id === `I.${n}`);
   if (built) {

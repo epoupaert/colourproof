@@ -50,3 +50,29 @@ export const BOOK_I = {
     48: "The converse of Pythagoras",
   } as Record<number, string>,
 };
+
+/** A book a proposition belongs to: one of the Elements, or the author's own. */
+export interface Book {
+  id: string;
+  /** "Book I", "My own". */
+  name: string;
+  /** The work it is part of, if any ("Elements"). */
+  within?: string;
+}
+
+/** The author's own propositions, proved on top of Euclid's. */
+export const OWN: Book = { id: "Own", name: "My own" };
+export const BOOKS: Book[] = [{ id: BOOK_I.id, name: "Book I", within: "Elements" }, OWN];
+
+/** Where a proposition sits, from its id ("I.5", "Own.1"): its book and its number there. */
+export function placeOf(id: string): { book: Book; number: number } {
+  const [b, n] = id.split(".");
+  return { book: BOOKS.find((x) => x.id === b) ?? { id: b, name: `Book ${b}` }, number: Number(n) };
+}
+
+/** How a proposition is named on its own: "Euclid I.5", "My own 1". */
+export function nameOf(id: string): string {
+  const { book, number } = placeOf(id);
+  return book.within ? `Euclid ${id}` : `${book.name} ${number}`;
+}
+

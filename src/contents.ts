@@ -2,7 +2,7 @@
 // finished is drawn in Byrne's colours; one not finished yet, in plain ink (it takes its colours
 // when pointed at); one not built yet, as an empty outline with its number and title.
 
-import { BOOK_I } from "./book";
+import { BOOK_I, OWN } from "./book";
 import { tones } from "./figure";
 import { evaluate, type ProofModel } from "./model";
 import { clearProgress, finished } from "./progress";
@@ -111,6 +111,21 @@ export function renderContents(dialog: HTMLDialogElement, proofs: ProofModel[], 
   head.append(title, close);
 
   const body = tag("div", "contents-body");
+  /** A proposition that can be opened: its figure, number and title. */
+  const tile = (model: ProofModel, n: number) => {
+    const a = tag("a", "tile");
+    a.href = `#${model.id}`;
+    a.classList.toggle("is-done", done.has(model.id));
+    if (model.id === current) {
+      a.classList.add("is-current");
+      a.setAttribute("aria-current", "page");
+    }
+    a.addEventListener("click", () => dialog.close());
+    const state = done.has(model.id) ? ", finished" : "";
+    a.setAttribute("aria-label", `Proposition ${n}: ${model.title}${state}`);
+    a.append(thumbnail(model), tag("span", "tile-number", String(n)), tag("span", "tile-title", model.title));
+    return a;
+  };
   for (const section of BOOK_I.sections) {
     const part = tag("section", "contents-section");
     const h = tag("h3", "contents-section-title", section.title);
@@ -120,18 +135,7 @@ export function renderContents(dialog: HTMLDialogElement, proofs: ProofModel[], 
       const model = built.get(n);
       const item = tag("li", "tile-item");
       if (model) {
-        const a = tag("a", "tile");
-        a.href = `#${model.id}`;
-        a.classList.toggle("is-done", done.has(model.id));
-        if (model.id === current) {
-          a.classList.add("is-current");
-          a.setAttribute("aria-current", "page");
-        }
-        a.addEventListener("click", () => dialog.close());
-        const state = done.has(model.id) ? ", finished" : "";
-        a.setAttribute("aria-label", `Proposition ${n}: ${model.title}${state}`);
-        a.append(thumbnail(model), tag("span", "tile-number", String(n)), tag("span", "tile-title", model.title));
-        item.append(a);
+        item.append(tile(model, n));
       } else {
         const t = tag("div", "tile is-to-come");
         t.setAttribute("aria-label", `Proposition ${n}: ${BOOK_I.toCome[n]}, not ready yet`);
@@ -142,6 +146,19 @@ export function renderContents(dialog: HTMLDialogElement, proofs: ProofModel[], 
       grid.append(item);
     }
     part.append(h, grid);
+    body.append(part);
+  }
+  // The author's own propositions, after Euclid's, as they are written.
+  const own = proofs.filter((p) => p.id.startsWith(`${OWN.id}.`)).sort((a, b) => Number(a.id.split(".")[1]) - Number(b.id.split(".")[1]));
+  if (own.length) {
+    const part = tag("section", "contents-section contents-own");
+    const grid = tag("ol", "contents-grid");
+    for (const model of own) {
+      const item = tag("li", "tile-item");
+      item.append(tile(model, Number(model.id.split(".")[1])));
+      grid.append(item);
+    }
+    part.append(tag("h3", "contents-section-title", OWN.name), grid);
     body.append(part);
   }
   dialog.replaceChildren(head, lede, body);
