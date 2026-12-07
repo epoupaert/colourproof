@@ -2,7 +2,7 @@ import "./style.css";
 import { PROOFS } from "../proofs";
 import { createFigure, frameFor, HOME, sameCamera, tones, VIEW, type Box, type Camera, type Tone, type View } from "./figure";
 import { dist, type Vec } from "./geometry";
-import { ANGLE, casesOf, type Greater, conclusionSegments, evaluate, holds, partsOf, RIGHT, isFree, placeAcross, placeAlong, placePolar, placeRaised, supposedAt, type GeoObject, type ProofModel, type Scene } from "./model";
+import { ANGLE, casesOf, SUPPOSED, type Greater, conclusionSegments, evaluate, holds, within, partsOf, RIGHT, isFree, placeAcross, placeAlong, placePolar, placeRaised, supposedAt, type GeoObject, type ProofModel, type Scene } from "./model";
 import { register } from "./registry";
 import { optimise } from "./layout";
 import { dragHint, eyebrow, prose, type ProseStep, type Reused, type Run } from "./prose";
@@ -878,6 +878,15 @@ function mount(model: ProofModel, kept?: Kept): Mounted {
     const rests = end?.kind === "absurd" ? [{ h: { kind: "greater" as const, greater: end.whole, less: end.part }, at: to, label: said(end.written, { kind: "greater", greater: end.whole, less: end.part }) }] : [];
     return [...own, ...rests];
   });
+  // And every whole and part inside a case, which must stay so as the reader moves its point (I.7's
+  // DCB inside ACD, while D is outside the triangle ACB; I.14's ABE inside ABD).
+  const parts = casesOf(model).flatMap(({ from, to }) =>
+    model.steps.slice(from, to + 1).flatMap((s, i) => {
+      if (s.kind === "compare" && s.grounds.kind === "part") return [{ whole: s.grounds.whole, part: s.grounds.part, at: from + i }];
+      if (s.kind === "absurd" && !s.both) return [{ whole: s.whole, part: s.part, at: from + i }];
+      return [];
+    }),
+  );
   const notice = el("notice");
   /** Why the figure cannot be built as dragged, if it cannot, and how far it can still be drawn. */
   const blocked = (scene: Scene): { why: string; reach: number } | null => {
@@ -891,17 +900,6 @@ function mount(model: ProofModel, kept?: Kept): Mounted {
       const supposing = supposedAt(model, step);
       return supposing ? evaluate(model, state.free, undefined, supposing) : scene;
     };
-    const unsupposed = supposed.find(({ h, at: step }) => !holds(h, at(step)));
-    if (unsupposed) {
-      const kind = (id: string) => model.objects.find((o) => o.id === id)?.kind;
-      // Named as the text names them: ∠CDB, triangle DBC, AB.
-      const named = (id: string) => (kind(id) === "angle" ? "∠" : kind(id) === "triangle" ? "triangle " : "") + unsupposed.label(id);
-      const [g, l] = [named(unsupposed.h.greater), named(unsupposed.h.less)];
-      const more = kind(unsupposed.h.less) === "angle" ? "wider" : kind(unsupposed.h.less) === "triangle" ? "larger" : "longer";
-      // Drawn up to the step before the case begins.
-      const begins = casesOf(model).find((c) => c.from <= unsupposed.at && unsupposed.at <= c.to)!.from;
-      return { why: `In the case supposed, ${l} is now ${more} than ${g}, but the proof needs ${g} to be the greater. Drag back.`, reach: Math.max(begins - 1, 0) };
-    }
     const broken = hypotheses.find(({ h, at: step }) => !holds(h, at(step)));
     if (!broken) return null;
     const [g, l] = [broken.label(broken.h.greater), broken.label(broken.h.less)];
@@ -911,12 +909,38 @@ function mount(model: ProofModel, kept?: Kept): Mounted {
     return { why: `${l} is now ${more} than ${g}, but ${who} needs ${g} to be the greater. Drag them back.`, reach: Math.max(broken.at - 1, 0) };
   };
 
+  /**
+   * Why the case drawn at this stop no longer shows what the proof needs of it, if so: what it
+   * supposes (I.6: AB the greater), or a part no longer inside its whole (I.7's DCB in ACD). The
+   * figure stays as the reader has it, so a point the case supposes can be dragged back.
+   */
+  const caseBroken = (reach: number, scene: Scene): string | null => {
+    const now = casesOf(model).find((c) => c.from <= reach && reach <= c.to);
+    if (!now) return null;
+    const inCase = ({ at }: { at: number }) => now.from <= at && at <= now.to;
+    const outside = parts.filter(inCase).find(({ whole, part }) => !within(whole, part, scene));
+    if (outside) {
+      const name = (id: string) => (model.objects.find((o) => o.id === id)?.kind === "angle" ? "∠" + id.replace(ANGLE, "") : id);
+      return `In the case supposed, ${name(outside.part)} is no longer part of ${name(outside.whole)}, as the proof needs. Drag back.`;
+    }
+    const unsupposed = supposed.filter(inCase).find(({ h }) => !holds(h, scene));
+    if (!unsupposed) return null;
+    const kind = (id: string) => model.objects.find((o) => o.id === id)?.kind;
+    // Named as the text names them: ∠CDB, triangle DBC, AB.
+    const named = (id: string) => (kind(id) === "angle" ? "∠" : kind(id) === "triangle" ? "triangle " : "") + unsupposed.label(id);
+    const [g, l] = [named(unsupposed.h.greater), named(unsupposed.h.less)];
+    const more = kind(unsupposed.h.less) === "angle" ? "wider" : kind(unsupposed.h.less) === "triangle" ? "larger" : "longer";
+    return `In the case supposed, ${l} is now ${more} than ${g}, but the proof needs ${g} to be the greater. Drag back.`;
+  };
+
   // ---- Wiring --------------------------------------------------------------------
 
   const figure = createFigure(
     el("figure"),
     model,
-    (id, p) => set({ free: { ...state.free, [id]: dragged(id, p) } }),
+    // A point the case drawn supposes (I.7's D) is put where the reader puts it, in the case only.
+    (id, p) =>
+      set({ free: drawnCase?.some((o) => o.id === id) ? { ...state.free, [SUPPOSED + id]: p } : { ...state.free, [id]: dragged(id, p) } }),
     (id) => set({ pointed: id ? { ids: [id], from: "figure" } : null }),
     (dragging) => {
       onDragState(dragging);
@@ -991,6 +1015,8 @@ function mount(model: ProofModel, kept?: Kept): Mounted {
             : plusPointed([...mentions[focus], ...model.steps[focus].objects]),
       dim: !state.layer && (state.hover !== null || atEnd || fromText || state.card !== null),
       ...(concluded ? { tones: concludedTones } : {}),
+      // The points the case drawn supposes, which the reader may move while it is drawn.
+      movable: new Set((supposing ?? []).map((o) => o.id)),
       // Angles marked only where the stop names them, or the reader points at them.
       named: new Set([
         ...(atStatement ? statementObjects : atEnd ? claimed : [...mentions[focus], ...model.steps[focus].objects]),
@@ -1024,8 +1050,9 @@ function mount(model: ProofModel, kept?: Kept): Mounted {
       S.notice.hidden = !stuck;
       if (stuck) S.notice.textContent = stuck.why;
     }
-    notice.hidden = !stuck;
-    if (stuck) notice.textContent = stuck.why;
+    const why = stuck?.why ?? (supposing ? caseBroken(reach, scene) : null);
+    notice.hidden = !why;
+    if (why) notice.textContent = why;
     // What is pointed at: every place the text names it.
     for (const node of mentionNodes()) node.classList.toggle("is-pointed", !!pointed?.ids.includes(node.dataset.ref ?? ""));
     renderProof();

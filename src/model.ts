@@ -625,6 +625,28 @@ export const angleSize = (s: { v: Vec; a: Vec; b: Vec }): number => {
   return Math.abs(Math.atan2(Math.sin(d), Math.cos(d)));
 };
 
+/**
+ * Whether one magnitude lies inside another on a figure, as a part in its whole: an angle at the same
+ * vertex between the other's arms (I.7's DCB in ACD, while D is outside the triangle ACB); a line or a
+ * triangle, by size.
+ */
+export function within(whole: string, part: string, scene: Scene): boolean {
+  const [w, p] = [scene.get(whole), scene.get(part)];
+  if (w?.kind !== "angle" || p?.kind !== "angle") return measure(w) > measure(p);
+  if (dist(w.v, p.v) > 1e-6) return false;
+  const dir = (q: Vec) => Math.atan2(q.y - w.v.y, q.x - w.v.x);
+  const turn = (q: Vec) => {
+    const d = dir(q) - dir(w.a);
+    return Math.atan2(Math.sin(d), Math.cos(d));
+  };
+  const span = turn(w.b);
+  const eps = 1e-6;
+  return [p.a, p.b].every((q) => {
+    const t = turn(q) * Math.sign(span);
+    return t > -eps && t < Math.abs(span) + eps;
+  }) && angleSize(p) < angleSize(w);
+}
+
 /** A line's length (a produced line's, to its end) or an angle's size, on a figure; NaN for anything else. */
 export const measure = (s: Shape | null | undefined): number =>
   s?.kind === "segment" ? dist(s.a, s.b)
@@ -847,6 +869,12 @@ export type Scene = Map<string, Shape | null>;
  * Free points missing from `free` keep their initial position. For a point taken on a line, `free`
  * holds where it is along the line: t in x (see `placeAlong`).
  */
+/**
+ * Where the reader has put a point a case supposes (I.7's D), kept apart from the point's own
+ * place: `free[SUPPOSED + "D"]`. It stands there only while the case is drawn.
+ */
+export const SUPPOSED = "case:";
+
 export function evaluate(
   model: Pick<ProofModel, "objects">,
   free: Record<string, Vec> = {},
@@ -865,7 +893,14 @@ export function evaluate(
   };
 
   for (const given of model.objects) {
-    const o = supposing?.find((x) => x.id === given.id) ?? given;
+    const relaxed = supposing?.find((x) => x.id === given.id);
+    // Put by the reader, while the case lasts: where it was put.
+    const put = relaxed && free[SUPPOSED + given.id];
+    if (put) {
+      scene.set(given.id, { kind: "point", p: put });
+      continue;
+    }
+    const o = relaxed ?? given;
     // A given point the caller places (I.11's C, on its line here wherever the caller has it).
     const placed = call?.at?.[o.id];
     if (placed) {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { assumed, by, CN, eq, greater, only, Post, Prop, proof, segment } from "../src/api";
 import { dist } from "../src/geometry";
-import { casesOf, evaluate, supposedAt } from "../src/model";
+import { casesOf, evaluate, SUPPOSED, supposedAt, within } from "../src/model";
 import { eyebrow, plain, prose } from "../src/prose";
 import { modern } from "../src/wordings";
 import I7 from "./I.7";
@@ -32,6 +32,18 @@ describe("I.7", () => {
     expect(dist(C, D)).toBeCloseTo(0);
     expect(casesOf(I7)).toMatchObject([{ from: 1, to: 7 }]);
     expect(at(evaluate(I7, {}, undefined, supposedAt(I7, 4)), "D")).toEqual({ x: 470, y: 100 });
+  });
+
+  it("puts D where the reader drags it while the case is drawn, and only then", () => {
+    const free = { [SUPPOSED + "D"]: { x: 500, y: 160 } };
+    expect(at(evaluate(I7, free, undefined, supposedAt(I7, 4)), "D")).toEqual({ x: 500, y: 160 });
+    expect(dist(at(evaluate(I7, free), "D"), at(evaluate(I7, free), "C"))).toBeCloseTo(0);
+  });
+
+  it("sees DCB inside ACD while D is outside the triangle ACB, and not once it is inside", () => {
+    const drawn = (D: { x: number; y: number }) => evaluate(I7, { [SUPPOSED + "D"]: D }, undefined, supposedAt(I7, 4));
+    expect(within("∠ACD", "∠DCB", drawn({ x: 470, y: 100 }))).toBe(true);
+    expect(within("∠ACD", "∠DCB", drawn({ x: 300, y: 330 }))).toBe(false);
   });
 
   it("needs D drawn apart from C, on the same side of AB", () => {

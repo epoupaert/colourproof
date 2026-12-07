@@ -120,6 +120,8 @@ interface Parts {
   hit?: SVGElement;
   halo?: SVGCircleElement;
   handle?: SVGCircleElement;
+  /** A point a case supposes, not free otherwise: its handle works only while the case is drawn. */
+  supposed?: boolean;
 }
 
 /** What the proof is showing: which steps are drawn, and which objects stand out. */
@@ -141,6 +143,8 @@ export interface View {
    * marks on each page only the angles it speaks of (I.13's B would carry five at once).
    */
   named?: Set<string>;
+  /** Points a case supposes, drawn as it supposes them now: the reader may move them. */
+  movable?: Set<string>;
 }
 
 // ---- Framing -----------------------------------------------------------------
@@ -335,6 +339,7 @@ export function createFigure(
       parts.set(`tick:${id}`, { object: id, introducedAt: i, shape });
     }
   });
+  const relaxable = new Set(casesOf(model).flatMap((c) => c.relaxes.map((o) => o.id)));
   for (const o of all) {
     if (isFree(o) && !inside.has(o.id)) {
       const halo = svg("circle", { class: "fig-halo", r: 15 }, points);
@@ -346,6 +351,14 @@ export function createFigure(
       parts.set(o.id, { object: o.id, introducedAt: o.introducedAt, shape, halo, handle, label: label(o.id, "ink") });
     } else if (o.kind === "meet" || o.kind === "result" || o.kind === "polar" || o.kind === "apex" || o.kind === "raised") {
       const shape = svg("circle", { class: "fig-point is-derived", r: 6 }, points);
+      // A point a case supposes (I.7's D, I.14's D): a handle, for while the case is drawn.
+      if (relaxable.has(o.id)) {
+        const halo = svg("circle", { class: "fig-halo", r: 15 }, points);
+        const handle = svg("circle", { class: "fig-handle", r: 24 }, handles);
+        handle.addEventListener("pointerdown", (e) => startDrag(o.id, e, halo));
+        parts.set(o.id, { object: o.id, introducedAt: o.introducedAt, shape, halo, handle, supposed: true, label: label(nameOf(o.id), "ink") });
+        continue;
+      }
       const line = o.kind !== "meet" ? undefined : o.on.find((id) => all.some((x) => x.id === id && (x.kind === "extension" || x.kind === "segment")));
       const hit = hitArea("circle", o.id, hitPoints);
       hit.setAttribute("r", "14");
@@ -573,8 +586,10 @@ export function createFigure(
       const visible = isVisible(key, part, view);
       const lit = view.highlight.has(part.object);
       const faint = view.faint?.has(part.object) ?? false;
+      // A supposed point's handle, only while its case is drawn.
+      const held = !!part.supposed && !view.movable?.has(part.object);
       for (const node of nodes) {
-        node?.classList.toggle("is-hidden", !visible);
+        node?.classList.toggle("is-hidden", !visible || (held && (node === part.halo || node === part.handle)));
         node?.classList.toggle("is-lit", visible && lit);
         node?.classList.toggle("is-dim", visible && ((view.dim && !lit) || faint));
       }

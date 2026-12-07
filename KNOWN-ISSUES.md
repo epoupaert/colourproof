@@ -39,8 +39,10 @@ Strike an item when it is fixed, with the commit.
    stays ink, as AB is supposed the greater. Other conclusions state equalities a step claims.
 8. ~~**I.5's given triangle is grey when dimmed,** not the paper tint used elsewhere.~~ Fixed: the
    dimmed opacity for fills was higher than a given triangle's own faint tint, so dimming darkened it.
-9. **A point placed for a case cannot be dragged during the case** (I.14's D, I.6's A, I.7's D).
-   The true points drag, and the false figure follows them.
+9. ~~**A point placed for a case cannot be dragged during the case**~~ Fixed: while a case is drawn,
+   the point it supposes (I.14's D, I.6's A, I.7's D) can be dragged, in the case's figure only; the
+   true figure keeps its own. Each whole and part in the case is checked as it moves (I.7's DCB inside
+   ACD), with a notice and the figure left as dragged, so the point can be dragged back.
 
 ## Accessibility
 
