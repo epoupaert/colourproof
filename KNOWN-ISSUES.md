@@ -64,3 +64,13 @@ Strike an item when it is fixed, with the commit.
 15. ~~**A sheet names lines by id, not as the caller wrote them:** I.6's I.3 sheet reads "construct
     the segment BE equal to CA" and "Hence BD, cut off from AB, is equal to CA", where I.6 writes AC.~~ Fixed: a line of the caller's
     is named on the sheet as the caller wrote it for the call.
+
+## Waiting on the author
+
+- **#1, the "similarly" cases:** leave as Heath (adding his "Similarly…" sentence where he writes
+  one, as in I.16), write them out in full marked as not in Heath, or show them in a separate case
+  view? Recommended: leave as Heath.
+- **#12:** keep I.14's ABE and ABD in one colour? Recommended: keep.
+- **#6:** draw an angle's wedge only while the current step names it, rework I.13's layout, or
+  leave it? Recommended: wedges per step.
+
