@@ -991,6 +991,11 @@ function mount(model: ProofModel, kept?: Kept): Mounted {
             : plusPointed([...mentions[focus], ...model.steps[focus].objects]),
       dim: !state.layer && (state.hover !== null || atEnd || fromText || state.card !== null),
       ...(concluded ? { tones: concludedTones } : {}),
+      // Angles marked only where the stop names them, or the reader points at them.
+      named: new Set([
+        ...(atStatement ? statementObjects : atEnd ? claimed : [...mentions[focus], ...model.steps[focus].objects]),
+        ...(pointed?.ids ?? []),
+      ]),
       // A step that reuses a proposition, in focus: its construction lines, faintly.
     };
     const entering = supposing !== drawnCase && drawnScene && !matchMedia("(prefers-reduced-motion: reduce)").matches;

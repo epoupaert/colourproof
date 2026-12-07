@@ -136,6 +136,11 @@ export interface View {
   faint?: Set<string>;
   /** Colours that replace the figure's own (a reused proposition drawn in its own colours). */
   tones?: Map<string, Tone>;
+  /**
+   * What the stop in view names. When set, an angle is marked only while it is named, as Byrne
+   * marks on each page only the angles it speaks of (I.13's B would carry five at once).
+   */
+  named?: Set<string>;
 }
 
 // ---- Framing -----------------------------------------------------------------
@@ -399,10 +404,11 @@ export function createFigure(
   // What a case supposed builds (I.14's BE) goes when the case ends in absurdity.
   const cases = casesOf(model);
   const ended = (at: number, reach: number) => cases.some((c) => at >= c.from && at <= c.to && reach > c.to);
+  const angleIds = new Set(model.objects.filter((o) => o.kind === "angle").map((o) => o.id));
   const isVisible = (key: string, part: Parts, view: View) =>
     view.only
       ? view.only.has(part.object) && !key.startsWith("tick:")
-      : part.introducedAt <= view.reach && !part.inside && !ended(part.introducedAt, view.reach);
+      : part.introducedAt <= view.reach && !part.inside && !ended(part.introducedAt, view.reach) && (!view.named || !angleIds.has(part.object) || view.named.has(part.object));
 
   /** The scene as seen through the camera. */
   const through = (scene: Scene): Scene => {

@@ -34,8 +34,9 @@ Strike an item when it is fixed, with the commit.
 
 ## Figure
 
-6. **I.13's vertex B is crowded:** five wedges, the right-angle mark hard to read. Painting wider
-   wedges underneath helped, did not solve it.
+6. ~~**I.13's vertex B is crowded.**~~ Fixed: an angle is marked only while the stop in view names
+   it (or the reader points at it), as Byrne marks on each page only the angles it speaks of. Steps
+   that name five angles at B still carry five, in bands.
 7. ~~**I.6's conclusion lights AB and AC in different colours,** though it shows them equal.~~
    Fixed: from the conclusion on, what it alone shows equal shares a colour; during the case AC
    stays ink, as AB is supposed the greater. Other conclusions state equalities a step claims.
@@ -53,8 +54,8 @@ Strike an item when it is fixed, with the commit.
 
 ## Unverified or minor
 
-12. **I.14's "equal" angles ABE and ABD share one colour.** May help show the absurdity, or look odd.
-    Open question for the author.
+12. **I.14's "equal" angles ABE and ABD share one colour.** Kept, by the author's choice: the
+    colour shows what the step claims; the absurdity is that one sits inside the other.
 13. ~~**Dragging inside a case is not re-checked.**~~ Fixed: while dragging, the case's figure must
     keep what the case supposes and the whole and part its absurdity compares; otherwise a notice
     says so and the figure stops before the case. Only I.7 can break this way (D stays where the
@@ -70,7 +71,4 @@ Strike an item when it is fixed, with the commit.
 - **#1, the "similarly" cases:** leave as Heath (adding his "Similarly…" sentence where he writes
   one, as in I.16), write them out in full marked as not in Heath, or show them in a separate case
   view? Recommended: leave as Heath.
-- **#12:** keep I.14's ABE and ABD in one colour? Recommended: keep.
-- **#6:** draw an angle's wedge only while the current step names it, rework I.13's layout, or
-  leave it? Recommended: wedges per step.
 
