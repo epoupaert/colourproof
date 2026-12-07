@@ -1054,6 +1054,32 @@ class ProofBuilder {
    * the whole and a part (or what the part equals); I.16, an exterior angle; unstated, equals added
    * to unequals, or one of two equals put in the other's place.
    */
+  /**
+   * "Similarly it can be proved that …" (I.16, I.17, I.20): the cases Euclid leaves to be proved as
+   * the one written out. Each must hold on the figure; none is proved here, so none is used later.
+   */
+  similarly(...claims: Unequal[]): this {
+    if (!claims.length) throw new Error("similarly: say what can be proved similarly");
+    const at = this.steps.length;
+    const ids = claims.map((c) => {
+      const said = `similarly ${c.greater} > ${c.less}`;
+      const [g, l] = [c.greater, c.less].map((n) => this.magnitude(n, at, said));
+      return { g, l, said };
+    });
+    // Measured once its angles are drawn: angles or lines taken together, two right angles.
+    const scene = this.scene();
+    const size = (id: string) => partsOf(id).reduce((t, p) => t + (p === RIGHT ? Math.PI / 2 : measure(scene.get(p))), 0);
+    for (const { g, l, said } of ids) if (!(size(g) > size(l))) throw new Error(`${said}: it does not hold on the figure`);
+    this.steps.push({
+      kind: "similarly",
+      claims: claims.map((c, i) => ({ ...c, greater: ids[i].g, less: ids[i].l })),
+      written: claims.map((c) => [c.greater, c.less] as [string, string]),
+      objects: [...new Set(ids.flatMap(({ g, l }) => [...partsOf(g), ...partsOf(l)].filter((p) => p !== RIGHT)))],
+      justification: { kind: "similarly" },
+    });
+    return this;
+  }
+
   private compare(claim: Unequal, j: Justification): this {
     const at = this.steps.length;
     const said = `claim ${claim.greater} > ${claim.less}`;

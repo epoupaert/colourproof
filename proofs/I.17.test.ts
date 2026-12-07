@@ -50,8 +50,10 @@ describe("I.17", () => {
       "Let the angle ACB be added to each; therefore the angles ACD, ACB are greater than the angles ABC, BCA.",
       "Since the straight line CA stands on the straight line BCD, making the angles ACD, ACB, the angles ACD, ACB = two right angles.",
       "Therefore the angles ABC, BCA are less than two right angles.",
+      "Similarly it can be proved that the angles BAC, ACB are also less than two right angles, and that the angles CAB, ABC are also less than two right angles.",
     ]);
-    expect(p.steps.map((s) => s.chip.label)).toEqual(["Given", "Post. 2", "I.16", "Unstated", "I.13", "Unstated"]);
+    expect(p.steps.map((s) => s.chip.label)).toEqual(["Given", "Post. 2", "I.16", "Unstated", "I.13", "Unstated", "Similarly"]);
+    expect(plain(prose(I17, modern).steps.at(-1)!.runs)).toBe("In the same way, ∠BAC + ∠ACB < 180° and ∠CAB + ∠ABC < 180°.");
     expect(plain(p.conclusion)).toBe("Therefore the angles ABC, BCA are less than two right angles.");
     const now = prose(I17, modern);
     expect(plain(now.steps[3].runs)).toBe("Adding ∠ACB to both, ∠ACD + ∠ACB > ∠ABC + ∠BCA.");

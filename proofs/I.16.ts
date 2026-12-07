@@ -2,7 +2,7 @@ import { by, CN, eq, extend, greater, Post, Prop, proof, segment, triangle } fro
 import I3 from "./I.3";
 import I10 from "./I.10";
 
-// Heath proves the angle at A, then says the angle at B is proved "similarly": that half is not written here.
+// Heath proves the angle at A, and says the angle at B is proved "similarly": so does this, without proving it.
 export default proof("I.16", { title: "The exterior angle is greater" })
   .layout({ A: [330, 140], B: [120, 400], C: [460, 400], D: [640, 400], H: [760, 98] })
   .given(triangle("A", "B", "C"))
@@ -15,4 +15,5 @@ export default proof("I.16", { title: "The exterior angle is greater" })
   .claim(eq("AEB", "FEC"), by(Prop[15]))
   .claim(eq("BAE", "ECF"), by(Prop[4]))
   .claim(greater("ACD", "BAE"), by(CN[5]))
+  .similarly(greater("ACD", "ABC"))
   .concludes(greater("ACD", "BAC"));

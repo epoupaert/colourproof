@@ -69,8 +69,10 @@ describe("I.20", () => {
       "But the angle BCD is greater than the angle ACD; therefore the angle BCD is greater than the angle ADC.",
       "Since DCB is a triangle having the angle BCD greater than the angle BDC, DB is greater than BC.",
       "But AD = CA; therefore BA, AC are greater than BC.",
+      "Similarly it can be proved that AB, BC are also greater than CA, and that BC, CA are also greater than AB.",
     ]);
-    expect(p.steps.map((s) => s.chip.label)).toEqual(["Given", "Post. 2", "I.3", "Post. 1", "I.5", "C.N. 5", "I.19", "Unstated"]);
+    expect(p.steps.map((s) => s.chip.label)).toEqual(["Given", "Post. 2", "I.3", "Post. 1", "I.5", "C.N. 5", "I.19", "Unstated", "Similarly"]);
+    expect(plain(prose(I20, modern).steps.at(-1)!.runs)).toBe("In the same way, AB + BC > CA and BC + CA > AB.");
     expect(plain(p.conclusion)).toBe("Therefore BA, AC are greater than BC.");
     const now = prose(I20, modern);
     expect(plain(now.steps[6].runs)).toBe("In DCB, ∠BCD > ∠BDC, so DB > BC: the wider angle faces the longer side.");

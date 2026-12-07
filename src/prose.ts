@@ -149,6 +149,8 @@ function write(model: ProofModel, wording: Wording): { steps: ProseStep[]; concl
       }
       case "claim":
         return wording.claim(step, namedAs([step.claim.left, step.claim.right], step.written));
+      case "similarly":
+        return wording.similarly(step, k);
       case "compare":
         // Each side named as written: the same angle may be written two ways (ACB, BCA in I.17).
         return wording.compare(step, k);
@@ -219,6 +221,8 @@ function write(model: ProofModel, wording: Wording): { steps: ProseStep[]; concl
         return { label: "Any point", unstated: false };
       case "supposed":
         return { label: "Suppose", unstated: false };
+      case "similarly":
+        return { label: "Similarly", unstated: false };
     }
   };
 

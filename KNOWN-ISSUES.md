@@ -6,14 +6,11 @@ Strike an item when it is fixed, with the commit.
 
 ## Proofs that cover one case only
 
-1. **Only the case Heath writes out.**
-   - I.16: only the angle at A; Heath says the angle at B follows "similarly".
-   - I.17, I.20: one pair of angles or sides out of three.
-   - I.6: rules out AB > AC, not AC > AB.
-   - I.7: only D outside the triangle; Heath's note gives other positions.
-   - I.14: "nor any other line than BD" is not written.
+1. ~~**Only the case Heath writes out.**~~ Settled with the author: leave the cases as Heath does.
+   Where he says the others follow "similarly", so does the proof, in his words, as a step of its
+   own (I.16, I.17, I.20): checked to hold on the figure, not proved, not used later. I.6 ("Let AB
+   be greater") and I.7 write no such sentence, so neither does the proof.
 
-   Faithful to the text, but a reader who drags the figure cannot see the other cases.
 2. ~~**I.5 proves only the base angles.**~~ Fixed: it concludes the angles under the base too
    ("and the angle FBC to the angle GCB"); `concludes` takes further equal angle pairs.
 
@@ -65,10 +62,3 @@ Strike an item when it is fixed, with the commit.
 15. ~~**A sheet names lines by id, not as the caller wrote them:** I.6's I.3 sheet reads "construct
     the segment BE equal to CA" and "Hence BD, cut off from AB, is equal to CA", where I.6 writes AC.~~ Fixed: a line of the caller's
     is named on the sheet as the caller wrote it for the call.
-
-## Waiting on the author
-
-- **#1, the "similarly" cases:** leave as Heath (adding his "Similarly…" sentence where he writes
-  one, as in I.16), write them out in full marked as not in Heath, or show them in a separate case
-  view? Recommended: leave as Heath.
-

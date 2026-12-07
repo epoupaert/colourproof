@@ -70,8 +70,10 @@ describe("I.16", () => {
       "The angle AEB = the angle FEC, for they are vertical angles.",
       "Since EB = EF, EA = EC, and the angle AEB = the angle FEC, the angle BAE = the angle ECF.",
       "But the angle ACD is greater than the angle ECF; therefore the angle ACD is greater than the angle BAE.",
+      "Similarly it can be proved that the angle ACD is also greater than the angle ABC.",
     ]);
-    expect(p.steps.map((s) => s.chip.label)).toEqual(["Given", "Post. 2", "I.10", "Post. 1", "Post. 2", "I.3", "Post. 1", "I.15", "I.4", "C.N. 5"]);
+    expect(p.steps.map((s) => s.chip.label)).toEqual(["Given", "Post. 2", "I.10", "Post. 1", "Post. 2", "I.3", "Post. 1", "I.15", "I.4", "C.N. 5", "Similarly"]);
+    expect(plain(prose(I16, modern).steps.at(-1)!.runs)).toBe("In the same way, ∠ACD > ∠ABC.");
     expect(plain(p.conclusion)).toBe("Therefore the angle ACD is greater than the angle BAC.");
     const now = prose(I16, modern);
     expect(plain(now.steps[7].runs)).toBe("∠AEB = ∠FEC, as vertical angles.");

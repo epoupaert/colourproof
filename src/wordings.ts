@@ -172,6 +172,8 @@ export interface Wording {
   right(step: Right, k: Kit): Run[];
   /** One magnitude greater than another. */
   compare(step: Compare, k: Kit): Run[];
+  /** "Similarly it can be proved that …": the cases not written out. */
+  similarly(step: Extract<Step, { kind: "similarly" }>, k: Kit): Run[];
   /** "If not": the other cases, supposed. */
   suppose(step: Suppose, k: Kit): Run[];
   /** A case supposed, ruled out. */
@@ -599,6 +601,16 @@ export const euclid: Wording = {
       : [
     k.t("And they are adjacent angles; therefore each of the angles "), k.ref(step.angles[0], angleName(step.angles[0])), k.t(", "),
     k.ref(step.angles[1], angleName(step.angles[1])), k.t(" is right."),
+  ],
+  // "Similarly it can be proved that the angle ACD is also greater than the angle ABC."
+  similarly: (step, k) => [
+    k.t("Similarly it can be proved that "),
+    ...step.claims.flatMap((c, i) => [
+      ...(i ? [k.t(i === step.claims.length - 1 ? ", and that " : ", that ")] : []),
+      // "… is also greater than …", as the case written out showed it of other magnitudes.
+      ...unequal(c, k, true, step.written[i]).map((r) => ("eq" in r && r.eq ? { ...r, text: r.text.replace(/\b(is|are) /, "$1 also ") } : r)),
+    ]),
+    k.t("."),
   ],
   compare(step, k) {
     const said = unequal(step.claim, k, true, step.written);
@@ -1051,6 +1063,8 @@ export const modern: Wording = {
     ...modern.angle(step.angles[0], k), k.t(" and "), ...modern.angle(step.angles[1], k), k.t(" are equal and side by side on "), k.ref(step.on),
     k.t(", so each is a right angle."),
   ],
+  // "In the same way, ∠ACD > ∠ABC."
+  similarly: (step, k) => [k.t("In the same way, "), ...k.list(step.claims.map((c, i) => unequal(c, k, false, step.written[i]))), k.t(".")],
   compare(step, k) {
     const said = unequal(step.claim, k, false, step.written);
     const g = step.grounds;

@@ -415,7 +415,9 @@ export type Justification =
   /** A point taken anywhere: Euclid's "at random". */
   | { kind: "atRandom" }
   /** "If not": the other cases, supposed so as to be ruled out. */
-  | { kind: "supposed" };
+  | { kind: "supposed" }
+  /** "Similarly": the other cases, proved as the one written out is, and not written. */
+  | { kind: "similarly" };
 
 export interface Equality {
   kind: "eq";
@@ -727,6 +729,11 @@ export type Step =
       objects: string[];
       justification: Justification;
     }
+  /**
+   * "Similarly it can be proved that the angle ACD is also greater than the angle ABC" (I.16): the
+   * other cases, as Euclid names them, not proved here and not used later.
+   */
+  | { kind: "similarly"; claims: Unequal[]; written: [string, string][]; objects: string[]; justification: Justification }
   /** "The angle ACD is greater than the angle BAE": one magnitude greater than another. */
   | {
       kind: "compare";
