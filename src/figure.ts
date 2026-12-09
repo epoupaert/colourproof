@@ -568,12 +568,18 @@ export function createFigure(
             return dist(p, add(a, scale(ab, t)));
           }),
         );
+      // Points too: their letters sit beside them (My own 1's G, where δ's name would go).
+      const dots = [...parts].flatMap(([key, part]) => {
+        const sh = scene.get(part.object);
+        return sh?.kind === "point" && isVisible(key, part, view) ? [sh.p] : [];
+      });
+      const crowded = (p: Vec) => clearance(p) < 14 || dots.some((d) => dist(d, p) < 44);
       let best = { score: -Infinity, p: awayFrom(centroid, c, gap) };
       for (let i = 0; i < 24; i++) {
         const turn = away + (i * Math.PI) / 12;
         const p = add(c, vec(Math.cos(turn) * gap, Math.sin(turn) * gap));
-        // Facing away counts; being on a line, much more.
-        const score = Math.cos(turn - away) + (clearance(p) < 14 ? -4 : 0);
+        // Facing away counts; being on a line or by a point, much more.
+        const score = Math.cos(turn - away) + (crowded(p) ? -4 : 0);
         if (score > best.score) best = { score, p };
       }
       return inFrame(best.p);

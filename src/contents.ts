@@ -84,10 +84,10 @@ export function renderContents(dialog: HTMLDialogElement, proofs: ProofModel[], 
   const head = tag("header", "contents-head");
   const title = tag("h2", "contents-title");
   title.id = "contents-title";
-  const initial = tag("span", "initial", "B");
+  const initial = tag("span", "initial", "C");
   initial.setAttribute("aria-hidden", "true");
-  title.append(initial, tag("span", "", "ook I"));
-  title.setAttribute("aria-label", "Book I");
+  title.append(initial, tag("span", "", "ontents"));
+  title.setAttribute("aria-label", "Contents");
   const close = tag("button", "contents-close", "×");
   close.type = "button";
   close.setAttribute("aria-label", "Close the contents");
@@ -95,7 +95,7 @@ export function renderContents(dialog: HTMLDialogElement, proofs: ProofModel[], 
 
   const lede = tag("p", "contents-lede");
   lede.append(
-    `Forty-eight propositions, each built on the ones before. ${built.size} can be opened so far`,
+    `Book I of the Elements: forty-eight propositions, each built on the ones before. ${built.size} can be opened so far`,
     finishedHere ? `, and you have finished ${finishedHere === built.size ? "all of them" : finishedHere}.` : ".",
   );
   if (finishedHere) {
